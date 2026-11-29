@@ -15,7 +15,7 @@ database. Migrations run automatically when the server starts.
    | --- | --- |
    | `PUBLIC_BASE_URL` | the service URL, e.g. `https://leadflow.onrender.com` (or your custom domain) |
    | `RESEND_API_KEY` / `EMAIL_FROM` | optional, see *Email* below |
-   | `ANTHROPIC_API_KEY` | optional, see *Claude answers* below |
+   | `ANTHROPIC_API_KEY` | optional, see *Cloud AI answers* below |
    | `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | optional, see *Billing* below |
 
 4. Deploy, then open `https://<your-url>/api/health` — you should see `"status":"ok"` and `"database":"ok"`.
@@ -49,7 +49,7 @@ open to the console's browser terminal), then:
 | --- | --- |
 | Repair the setup (site not loading) | `curl -fsSL https://raw.githubusercontent.com/umer-78/leadflow/main/deploy/lightsail/setup.sh \| sudo bash` |
 | Update to the latest `main` | `sudo /opt/leadflow/update.sh` |
-| Turn on Claude answers / email | add `ANTHROPIC_API_KEY=...` or `RESEND_API_KEY=...` and `EMAIL_FROM=...` to `/etc/leadflow/env` (`sudo nano /etc/leadflow/env`), then `sudo systemctl restart leadflow` |
+| Turn on cloud AI answers / email | add `ANTHROPIC_API_KEY=...` or `RESEND_API_KEY=...` and `EMAIL_FROM=...` to `/etc/leadflow/env` (`sudo nano /etc/leadflow/env`), then `sudo systemctl restart leadflow` |
 | Use your own domain | point its DNS A record at `184.195.78.153`, then `echo app.your-clinic.com \| sudo tee /etc/leadflow/domain && sudo /opt/leadflow/set-host.sh` |
 | See the logs | `journalctl -u leadflow -n 100` (setup: `/var/log/leadflow-setup.log`) |
 | Back up the database | `sudo -u postgres pg_dump leadflow > leadflow.sql` |
@@ -84,22 +84,22 @@ dashboard (**Emails**). To actually send them:
 
 Every patient email includes a one-click unsubscribe link (`/u/<token>`).
 
-## Claude answers (optional)
+## Cloud AI answers (optional)
 
 Set `ANTHROPIC_API_KEY` and open questions (about treatments, comparisons, follow-ups, and questions the
-built-in assistant can't answer) are answered by Claude from each clinic's own settings and knowledge
+built-in assistant can't answer) are answered by a cloud AI model from each clinic's own settings and knowledge
 base. Emergencies and safety advice, booking, prices, opening hours and opt-outs always use the
-built-in assistant, which also answers whenever Claude is slow (`CLAUDE_TIMEOUT_MS`, default 15 s),
+built-in assistant, which also answers whenever the cloud model is slow (`AI_TIMEOUT_MS`, default 15 s),
 declines or fails. Names, emails and phone numbers are removed from what is sent.
 
 | Variable | Default | |
 | --- | --- | --- |
 | `ANTHROPIC_MODEL` | `claude-opus-5-5` | `claude-sonnet-5-5` or `claude-haiku-5-5` cost less per answer |
 | `ANTHROPIC_EFFORT` | `low` | `medium` / `high` think longer and cost more |
-| `CLAUDE_DAILY_LIMIT` | `500` | Claude answers per clinic per 24 hours; after that the built-in assistant answers |
+| `AI_DAILY_LIMIT` | `500` | Cloud AI answers per clinic per 24 hours; after that the built-in assistant answers |
 
 Each clinic can turn it off in **Settings → Assistant**. **AI Center → Workload** shows how many
-answers Claude wrote, the tokens used (most of the prompt is read from Anthropic's prompt cache)
+answers the cloud model wrote, the tokens used (most of the prompt is read from Anthropic's prompt cache)
 and the estimated cost. Sending patients' questions to Anthropic is a change to where patient data
 goes: check it fits your privacy notices before turning it on.
 

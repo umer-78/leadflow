@@ -19,7 +19,7 @@ interface Activity {
     byHour: number[];
     byDay: { date: string; conversations: number; messages: number }[];
     emails: { kind: OutboundKind; sent: number; skipped: number; failed: number; scheduled: number }[];
-    claude: { answers: number; unanswered: number; tokens: { input: number; output: number; cacheRead: number; cacheWrite: number }; cost: number | null };
+    cloudAi: { answers: number; unanswered: number; tokens: { input: number; output: number; cacheRead: number; cacheWrite: number }; cost: number | null };
   };
   quality: {
     answered: number;
@@ -123,15 +123,15 @@ function Workload({ a }: { a: Activity }) {
         <Stat label="Handed to the team" value={w.conversations - w.handledAlone} hint="urgent, callbacks, complaints" />
         <Stat label="Emails sent" value={w.emails.reduce((s, e) => s + e.sent, 0)} hint="follow-ups, reminders, alerts" />
       </div>
-      {w.claude.answers > 0 && (
+      {w.cloudAi.answers > 0 && (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Stat label="Answers written by Claude" value={w.claude.answers} hint={`${w.claude.unanswered} it couldn't answer from your knowledge`} />
+          <Stat label="Answers written by cloud AI" value={w.cloudAi.answers} hint={`${w.cloudAi.unanswered} it couldn't answer from your knowledge`} />
           <Stat
-            label="Claude tokens"
-            value={(w.claude.tokens.input + w.claude.tokens.output + w.claude.tokens.cacheRead + w.claude.tokens.cacheWrite).toLocaleString('en-US')}
-            hint={`${w.claude.tokens.cacheRead.toLocaleString('en-US')} read from the prompt cache`}
+            label="Cloud AI tokens"
+            value={(w.cloudAi.tokens.input + w.cloudAi.tokens.output + w.cloudAi.tokens.cacheRead + w.cloudAi.tokens.cacheWrite).toLocaleString('en-US')}
+            hint={`${w.cloudAi.tokens.cacheRead.toLocaleString('en-US')} read from the prompt cache`}
           />
-          <Stat label="Estimated Claude cost" value={w.claude.cost === null ? '—' : `$${w.claude.cost.toFixed(2)}`} hint={`about $${w.claude.cost && w.claude.answers ? (w.claude.cost / w.claude.answers).toFixed(3) : '0'} per answer`} />
+          <Stat label="Estimated cloud AI cost" value={w.cloudAi.cost === null ? '—' : `$${w.cloudAi.cost.toFixed(2)}`} hint={`about $${w.cloudAi.cost && w.cloudAi.answers ? (w.cloudAi.cost / w.cloudAi.answers).toFixed(3) : '0'} per answer`} />
         </div>
       )}
       <div className="grid gap-6 lg:grid-cols-2">

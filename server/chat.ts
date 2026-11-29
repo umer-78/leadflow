@@ -31,7 +31,7 @@ import {
   type Queryable,
 } from './leads.ts';
 import { newManageToken, scheduleReminders } from './automations.ts';
-import { draftOf, eligible, systemPrompt, turnPrompt, withClaudeAnswer, type Answerer, type ClaudeAnswer } from './claude.ts';
+import { draftOf, eligible, systemPrompt, turnPrompt, withCloudAnswer, type Answerer, type CloudAnswer } from './cloud-ai.ts';
 import {
   Receptionist,
   newChatState,
@@ -51,16 +51,16 @@ export interface ChatDeps {
   /** Called after a turn that queued email, to send it promptly. */
   kick?: () => void;
   now?: () => Date;
-  /** Claude answering mode, when the server has an Anthropic API key. */
-  claude?: Answerer;
+  /** Cloud AI answering mode, when the server has an Anthropic API key. */
+  cloudAi?: Answerer;
 }
 
-// ---------------------------------------------------------------- Claude answers
+// ---------------------------------------------------------------- Cloud AI answers
 
 const systemPrompts = new WeakMap<Receptionist, string>();
 
-/** Claude answers this clinic has had in the last 24 hours (the daily limit counts these). */
-async function claudeAnswersToday(q: Queryable, orgId: string, now: Date): Promise<number> {
+/** Cloud AI answers this clinic has had in the last 24 hours (the daily limit counts these). */
+async function cloudAnswersToday(q: Queryable, orgId: string, now: Date): Promise<number> {
   const [{ n }] = await q
     .select({ n: count() })
     .from(messages)
@@ -69,21 +69,21 @@ async function claudeAnswersToday(q: Queryable, orgId: string, now: Date): Promi
 }
 
 /**
- * Let Claude write this turn's answer, when the server and clinic have Claude
+ * Let the cloud model write this turn's answer, when the server and clinic have the cloud model
  * on, the turn is an open question, and the clinic is under its daily limit.
  * Undefined means the built-in answer stands.
  */
-export async function claudeTurn(
-  deps: Pick<ChatDeps, 'db' | 'claude' | 'config'>,
+export async function cloudTurn(
+  deps: Pick<ChatDeps, 'db' | 'cloudAi' | 'config'>,
   org: Organization,
   receptionist: Receptionist,
   result: TurnResult,
   question: string,
   history: { role: string; body: string }[],
   now: Date
-): Promise<{ reply: ReturnType<typeof withClaudeAnswer>['reply']; state: ChatState; answer: ClaudeAnswer } | undefined> {
-  if (!deps.claude || !org.claudeEnabled || !eligible(result)) return undefined;
-  if ((await claudeAnswersToday(deps.db, org.id, now)) >= (deps.config.anthropic?.dailyLimit ?? 500)) return undefined;
+): Promise<{ reply: ReturnType<typeof withCloudAnswer>['reply']; state: ChatState; answer: CloudAnswer } | undefined> {
+  if (!deps.cloudAi || !org.cloudAiEnabled || !eligible(result)) return undefined;
+  if ((await cloudAnswersToday(deps.db, org.id, now)) >= (deps.config.anthropic?.dailyLimit ?? 500)) return undefined;
   let system = systemPrompts.get(receptionist);
   if (!system) {
     system = systemPrompt(org, receptionist.catalog());
@@ -100,13 +100,13 @@ export async function claudeTurn(
     timezone: org.timezone,
     name: result.state.contact.name,
   });
-  const answer = await deps.claude.answer({ system, user });
+  const answer = await deps.cloudAi.answer({ system, user });
   if (!answer) return undefined;
-  return { ...withClaudeAnswer(result, answer), answer };
+  return { ...withCloudAnswer(result, answer), answer };
 }
 
-/** What's stored with an answer Claude wrote (shown in transcripts and counted in the AI Center). */
-function llmMeta(answer: ClaudeAnswer, builtin: string) {
+/** What's stored with an answer the cloud model wrote (shown in transcripts and counted in the AI Center). */
+function llmMeta(answer: CloudAnswer, builtin: string) {
   return { model: answer.model, ms: answer.ms, answered: answer.answered, usage: answer.usage, builtin: builtin.slice(0, 2000) };
 }
 
@@ -258,9 +258,9 @@ export async function chatTurn(deps: ChatDeps, input: ChatInput): Promise<ChatOu
         .returning();
     }
     const conversation = convo;
-    // The conversation so far, for Claude to read (only when it may be asked).
+    // The conversation so far, for the cloud model to read (only when it may be asked).
     const history =
-      deps.claude && org.claudeEnabled
+      deps.cloudAi && org.cloudAiEnabled
         ? (
             await tx
               .select({ role: messages.role, body: messages.body })
@@ -406,21 +406,21 @@ export async function chatTurn(deps: ChatDeps, input: ChatInput): Promise<ChatOu
     return {
       conversationId: conversation.id,
       reply: { text: result.reply.text, suggestions: result.reply.suggestions, ui: result.reply.ui },
-      claude: { result, history, receptionist, messageId: saved.id, meta: saved.meta },
+      cloudAi: { result, history, receptionist, messageId: saved.id, meta: saved.meta },
     };
   });
 
   if (queuedEmail) deps.kick?.();
-  const { claude, ...reply } = output;
-  // Claude is asked after the turn is saved, so no database locks are held while it writes.
-  const improved = await claudeTurn(deps, org, claude.receptionist, claude.result, input.message, claude.history, now).catch(() => undefined);
+  const { cloudAi, ...reply } = output;
+  // The cloud model is asked after the turn is saved, so no database locks are held while it writes.
+  const improved = await cloudTurn(deps, org, cloudAi.receptionist, cloudAi.result, input.message, cloudAi.history, now).catch(() => undefined);
   if (!improved) return reply;
   const { answer } = improved;
-  const meta = { ...claude.meta, suggestions: improved.reply.suggestions, ui: improved.reply.ui, unanswered: !answer.answered, llm: llmMeta(answer, claude.result.reply.text) };
+  const meta = { ...cloudAi.meta, suggestions: improved.reply.suggestions, ui: improved.reply.ui, unanswered: !answer.answered, llm: llmMeta(answer, cloudAi.result.reply.text) };
   if (answer.answered) delete (meta as Record<string, unknown>).question;
   else (meta as Record<string, unknown>).question = input.message.slice(0, 500);
-  await deps.db.update(messages).set({ body: improved.reply.text, meta }).where(eq(messages.id, claude.messageId));
-  if (improved.state.pendingOffer !== claude.result.state.pendingOffer) {
+  await deps.db.update(messages).set({ body: improved.reply.text, meta }).where(eq(messages.id, cloudAi.messageId));
+  if (improved.state.pendingOffer !== cloudAi.result.state.pendingOffer) {
     // Only if no newer turn has been saved in the meantime.
     await deps.db
       .update(conversations)

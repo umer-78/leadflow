@@ -2,20 +2,20 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { DEMO_CLINIC } from '../server/knowledge/demo.ts';
 import {
-  claudeCost,
-  createClaudeAnswerer,
+  cloudCost,
+  createCloudAnswerer,
   draftOf,
   eligible,
   profileLines,
   systemPrompt,
   turnPrompt,
-  withClaudeAnswer,
-  type ClaudeAnswer,
-} from '../server/claude.ts';
+  withCloudAnswer,
+  type CloudAnswer,
+} from '../server/cloud-ai.ts';
 import { demoClinic, toArticles } from './helpers.ts';
 import { demoArticles } from '../server/knowledge/demo.ts';
 
-const answer = (over: Partial<ClaudeAnswer> = {}): ClaudeAnswer => ({
+const answer = (over: Partial<CloudAnswer> = {}): CloudAnswer => ({
   text: 'A root canal cleans out the infected inside of the tooth and seals it, so you can keep the tooth.',
   answered: true,
   model: 'claude-opus-5-5',
@@ -29,7 +29,7 @@ async function turn(message: string) {
   return t;
 }
 
-describe('which turns Claude may write', () => {
+describe('which turns the cloud model may write', () => {
   it('takes open questions and leaves safety, booking and prices to the built-in assistant', async () => {
     assert.equal(eligible(await turn('what is a root canal')), true);
     assert.equal(eligible(await turn('do you sell gift cards')), true);
@@ -41,7 +41,7 @@ describe('which turns Claude may write', () => {
   });
 });
 
-describe('what Claude is told', () => {
+describe('what the cloud model is told', () => {
   const catalog = toArticles(demoArticles()).filter((a) => a.published && !/\[[^\]]{3,}\]/.test(a.summary));
   const org = { ...DEMO_CLINIC, phone: DEMO_CLINIC.phone ?? null, address: DEMO_CLINIC.address ?? null, emergencyInstructions: null };
 
@@ -80,12 +80,12 @@ describe('what Claude is told', () => {
   });
 });
 
-describe("using Claude's answer", () => {
+describe("using the cloud model's answer", () => {
   it('keeps the booking question and its buttons after an answer', async () => {
     const t = await turn('what is a root canal');
     assert.ok(t.reply.cta, 'the built-in answer ends with a booking question');
     assert.equal(draftOf(t.reply), t.reply.text.slice(0, -t.reply.cta!.length).trim());
-    const { reply, state } = withClaudeAnswer(t, answer());
+    const { reply, state } = withCloudAnswer(t, answer());
     assert.equal(reply.text, `${answer().text} ${t.reply.cta}`);
     assert.deepEqual(reply.suggestions, t.reply.suggestions);
     assert.equal(state.pendingOffer, 'booking');
@@ -95,15 +95,15 @@ describe("using Claude's answer", () => {
   it("answers a question the built-in assistant couldn't, and drops its callback offer", async () => {
     const t = await turn('do you sell gift cards');
     assert.equal(t.state.pendingOffer, 'callback');
-    const { reply, state } = withClaudeAnswer(t, answer({ text: 'Yes — gift cards are available at the front desk.' }));
+    const { reply, state } = withCloudAnswer(t, answer({ text: 'Yes — gift cards are available at the front desk.' }));
     assert.equal(reply.text, 'Yes — gift cards are available at the front desk.');
     assert.equal(state.pendingOffer, undefined);
     assert.equal(reply.suggestions, undefined);
   });
 
-  it("says so honestly when Claude can't answer from the clinic's information", async () => {
+  it("says so honestly when the cloud model can't answer from the clinic's information", async () => {
     const t = await turn('what is a root canal');
-    const { reply, state } = withClaudeAnswer(t, answer({ answered: false, text: "I don't have that information, but the team can get back to you." }));
+    const { reply, state } = withCloudAnswer(t, answer({ answered: false, text: "I don't have that information, but the team can get back to you." }));
     assert.equal(reply.text, "I don't have that information, but the team can get back to you.");
     assert.equal(state.pendingOffer, 'callback');
     assert.deepEqual(reply.suggestions, ['Yes, ask the team', 'No thanks']);
@@ -111,12 +111,12 @@ describe("using Claude's answer", () => {
 
   it('estimates cost from the token counts', () => {
     // 900 × $4 + 80 × $20 + 6000 × $0.20 per million tokens.
-    assert.equal(claudeCost('claude-opus-5-5', answer().usage)?.toFixed(4), '0.0064');
-    assert.equal(claudeCost('some-unknown-model', answer().usage), undefined);
+    assert.equal(cloudCost('claude-opus-5-5', answer().usage)?.toFixed(4), '0.0064');
+    assert.equal(cloudCost('some-unknown-model', answer().usage), undefined);
   });
 });
 
-describe('the Claude request', () => {
+describe('the cloud model request', () => {
   it('asks for a structured answer with fallbacks, a cached system prompt and low effort', async () => {
     let sent: { url: string; headers: Headers; body: Record<string, any> } | undefined;
     const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
@@ -136,8 +136,8 @@ describe('the Claude request', () => {
       };
       return new Response(JSON.stringify(message), { status: 200, headers: { 'content-type': 'application/json' } });
     }) as typeof fetch;
-    const claude = createClaudeAnswerer({ apiKey: 'sk-ant-test', model: 'claude-opus-5-5', effort: 'low', timeoutMs: 5000, dailyLimit: 10 }, { fetch: fakeFetch });
-    const result = await claude.answer({ system: 'SYSTEM', user: 'USER' });
+    const cloudAi = createCloudAnswerer({ apiKey: 'sk-ant-test', model: 'claude-opus-5-5', effort: 'low', timeoutMs: 5000, dailyLimit: 10 }, { fetch: fakeFetch });
+    const result = await cloudAi.answer({ system: 'SYSTEM', user: 'USER' });
 
     assert.deepEqual(result && { text: result.text, answered: result.answered, cacheRead: result.usage.cacheRead }, {
       text: 'Yes, we can help with that.',
@@ -174,11 +174,11 @@ describe('the Claude request', () => {
       )) as typeof fetch;
     const broken = (async () => new Response('{"type":"error","error":{"type":"api_error","message":"boom"}}', { status: 500, headers: { 'content-type': 'application/json' } })) as typeof fetch;
     const config = { apiKey: 'sk-ant-test', model: 'claude-opus-5-5', effort: 'low' as const, timeoutMs: 5000, dailyLimit: 10 };
-    assert.equal(await createClaudeAnswerer(config, { fetch: refusal }).answer({ system: 'S', user: 'U' }), undefined);
+    assert.equal(await createCloudAnswerer(config, { fetch: refusal }).answer({ system: 'S', user: 'U' }), undefined);
     const warn = console.warn;
     console.warn = () => undefined;
     try {
-      assert.equal(await createClaudeAnswerer(config, { fetch: broken }).answer({ system: 'S', user: 'U' }), undefined);
+      assert.equal(await createCloudAnswerer(config, { fetch: broken }).answer({ system: 'S', user: 'U' }), undefined);
     } finally {
       console.warn = warn;
     }

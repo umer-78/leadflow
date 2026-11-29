@@ -2,7 +2,7 @@
  * Runtime configuration, read once from the environment.
  */
 import 'dotenv/config';
-import { DEFAULT_CLAUDE_MODEL, type ClaudeConfig } from './claude.ts';
+import { DEFAULT_CLOUD_MODEL, type CloudAiConfig } from './cloud-ai.ts';
 
 function int(name: string, fallback: number): number {
   const v = Number(process.env[name]);
@@ -28,8 +28,8 @@ export interface Config {
     secretKey: string | undefined;
     webhookSecret: string | undefined;
   };
-  /** Optional Claude answering mode (see claude.ts); off without an API key. */
-  anthropic: ClaudeConfig;
+  /** Optional Cloud AI answering mode (see cloud-ai.ts); off without an API key. */
+  anthropic: CloudAiConfig;
 }
 
 export function loadConfig(overrides: Partial<Config> = {}): Config {
@@ -53,10 +53,10 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     },
     anthropic: {
       apiKey: process.env.ANTHROPIC_API_KEY || undefined,
-      model: process.env.ANTHROPIC_MODEL || DEFAULT_CLAUDE_MODEL,
+      model: process.env.ANTHROPIC_MODEL || DEFAULT_CLOUD_MODEL,
       effort: (['low', 'medium', 'high'] as const).find((e) => e === process.env.ANTHROPIC_EFFORT) ?? 'low',
-      timeoutMs: int('CLAUDE_TIMEOUT_MS', 15_000),
-      dailyLimit: int('CLAUDE_DAILY_LIMIT', 500),
+      timeoutMs: int('AI_TIMEOUT_MS', 15_000),
+      dailyLimit: int('AI_DAILY_LIMIT', 500),
     },
     ...overrides,
   };

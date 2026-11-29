@@ -74,7 +74,7 @@ export function Transcript({ messages }: { messages: Message[] }) {
                 )}
                 {m.meta.llm && (
                   <p>
-                    <span className="font-medium">Written by:</span> Claude ({m.meta.llm.model}, {(m.meta.llm.ms / 1000).toFixed(1)} s)
+                    <span className="font-medium">Written by:</span> cloud AI ({(m.meta.llm.ms / 1000).toFixed(1)} s)
                     {m.meta.llm.builtin && <span className="block text-slate-500">Built-in draft: {m.meta.llm.builtin}</span>}
                   </p>
                 )}

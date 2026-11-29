@@ -44,7 +44,7 @@ export interface MessageMeta {
   safetyReason?: string;
   unanswered?: boolean;
   suggestions?: string[];
-  /** Set when Claude wrote the answer: the model and what the built-in engine had drafted. */
+  /** Set when the cloud model wrote the answer: the model and what the built-in engine had drafted. */
   llm?: { model: string; ms: number; answered: boolean; builtin?: string };
 }
 
@@ -153,10 +153,10 @@ export interface Settings {
   greeting: string | null;
   emergencyInstructions: string | null;
   followupsEnabled: boolean;
-  /** Let Claude answer open questions (only takes effect when the server has Claude). */
-  claudeEnabled: boolean;
+  /** Let the cloud model answer open questions (only takes effect when the server has the cloud model). */
+  cloudAiEnabled: boolean;
   /** Present when the server has an Anthropic API key. */
-  claude?: { model: string } | null;
+  cloudAi?: { model: string } | null;
   automations: Automations;
   plan: string;
   planStatus: string;

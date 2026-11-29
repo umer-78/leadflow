@@ -1,12 +1,12 @@
 /**
- * Optional Claude answering mode. With ANTHROPIC_API_KEY set (and the clinic's
+ * Optional Cloud AI answering mode. With ANTHROPIC_API_KEY set (and the clinic's
  * switch on), open questions — about treatments, comparisons, follow-ups, and
- * questions the built-in engine couldn't answer — are answered by Claude from
+ * questions the built-in engine couldn't answer — are answered by the cloud model from
  * the clinic's own settings and knowledge base.
  *
  * Everything with consequences stays deterministic and runs first: emergencies
  * and safety advice, booking, quoted prices, opening hours, contact details
- * and opt-outs never go to Claude. When Claude is slow, declines or fails, the
+ * and opt-outs never go to the cloud model. When the cloud model is slow, declines or fails, the
  * built-in answer is used. Patients' names, emails and phone numbers are
  * removed from what is sent.
  */
@@ -17,19 +17,19 @@ import type { PatientProfile } from './receptionist/profile.ts';
 import type { Article, ChatReply, ChatState, TurnResult } from './receptionist/engine.ts';
 import { describeHours, utcToZoned } from './scheduling.ts';
 
-export interface ClaudeConfig {
+export interface CloudAiConfig {
   apiKey: string | undefined;
   model: string;
   effort: 'low' | 'medium' | 'high';
   timeoutMs: number;
-  /** Claude-written answers per clinic per 24 hours; after that the built-in engine answers. */
+  /** cloud-model-written answers per clinic per 24 hours; after that the built-in engine answers. */
   dailyLimit: number;
 }
 
-export const DEFAULT_CLAUDE_MODEL = 'claude-opus-5-5';
+export const DEFAULT_CLOUD_MODEL = 'claude-opus-5-5';
 
 /** Per million tokens: [input, output, cache read, cache write (5-minute)], for the cost estimate in the AI Center. */
-export const CLAUDE_PRICES: Record<string, [number, number, number, number]> = {
+export const CLOUD_PRICES: Record<string, [number, number, number, number]> = {
   'claude-opus-5-5': [4, 20, 0.2, 5],
   'claude-sonnet-5-5': [2, 10, 0.2, 2.5],
   'claude-haiku-5-5': [0.1, 0.5, 0.01, 0.125],
@@ -38,26 +38,26 @@ export const CLAUDE_PRICES: Record<string, [number, number, number, number]> = {
 /** Models that take the server-side refusal fallback in its "default" form. */
 const FALLBACK_MODELS = new Set(['claude-fable-5-1', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5']);
 
-/** Turns Claude may write: open questions. Prices, hours, policies, booking, safety and opt-outs stay built-in. */
-const CLAUDE_KINDS = new Set(['knowledge', 'capability', 'compare', 'fallback', 'clarify', 'complaint']);
+/** Turns the cloud model may write: open questions. Prices, hours, policies, booking, safety and opt-outs stay built-in. */
+const CLOUD_KINDS = new Set(['knowledge', 'capability', 'compare', 'fallback', 'clarify', 'complaint']);
 
-export interface ClaudeUsage {
+export interface CloudUsage {
   input: number;
   output: number;
   cacheRead: number;
   cacheWrite: number;
 }
 
-export interface ClaudeAnswer {
+export interface CloudAnswer {
   text: string;
   /** False when the clinic's information doesn't contain the answer. */
   answered: boolean;
   model: string;
-  usage: ClaudeUsage;
+  usage: CloudUsage;
   ms: number;
 }
 
-export interface ClaudePrompt {
+export interface CloudPrompt {
   /** Stable per clinic (cached): instructions, clinic facts, the knowledge base's topics. */
   system: string;
   /** This turn: articles, conversation so far, the built-in draft and the question. */
@@ -66,14 +66,14 @@ export interface ClaudePrompt {
 
 export interface Answerer {
   readonly model: string;
-  /** Undefined when Claude can't be used for this turn (timeout, error, refusal): use the built-in answer. */
-  answer(prompt: ClaudePrompt): Promise<ClaudeAnswer | undefined>;
+  /** Undefined when the cloud model can't be used for this turn (timeout, error, refusal): use the built-in answer. */
+  answer(prompt: CloudPrompt): Promise<CloudAnswer | undefined>;
 }
 
-/** Whether a turn may be written by Claude. */
+/** Whether a turn may be written by the cloud model. */
 export function eligible(result: TurnResult): boolean {
   const kinds = result.meta.skill.split('+');
-  if (!kinds.every((k) => CLAUDE_KINDS.has(k))) return false;
+  if (!kinds.every((k) => CLOUD_KINDS.has(k))) return false;
   if (result.meta.safety || result.events.escalate || result.events.optOut) return false;
   const ui = result.reply.ui;
   if (ui?.slots?.length || ui?.card || ui?.form) return false;
@@ -200,8 +200,8 @@ const ANSWER_SCHEMA = {
   additionalProperties: false,
 } as const;
 
-export function createClaudeAnswerer(config: ClaudeConfig & { apiKey: string }, options: { fetch?: typeof fetch } = {}): Answerer {
-  // No retries: a patient is waiting, and the built-in answer is ready the moment Claude can't help.
+export function createCloudAnswerer(config: CloudAiConfig & { apiKey: string }, options: { fetch?: typeof fetch } = {}): Answerer {
+  // No retries: a patient is waiting, and the built-in answer is ready the moment the cloud model can't help.
   const client = new Anthropic({ apiKey: config.apiKey, timeout: config.timeoutMs, maxRetries: 0, fetch: options.fetch });
   const fallback = FALLBACK_MODELS.has(config.model);
   return {
@@ -239,24 +239,24 @@ export function createClaudeAnswerer(config: ClaudeConfig & { apiKey: string }, 
           ms: Date.now() - started,
         };
       } catch (err) {
-        if (err instanceof Anthropic.AuthenticationError) console.error('[claude] the API key was rejected; answering with the built-in engine');
-        else if (err instanceof Anthropic.RateLimitError) console.warn('[claude] rate limited; answering with the built-in engine');
-        else if (err instanceof Anthropic.APIConnectionTimeoutError) console.warn(`[claude] no answer within ${config.timeoutMs} ms; answering with the built-in engine`);
-        else if (err instanceof Anthropic.APIError) console.warn(`[claude] API error ${err.status}; answering with the built-in engine`);
-        else if (err instanceof SyntaxError) console.warn('[claude] unreadable answer; answering with the built-in engine');
-        else console.warn('[claude] failed:', err instanceof Error ? err.message : err);
+        if (err instanceof Anthropic.AuthenticationError) console.error('[cloud-ai] the API key was rejected; answering with the built-in engine');
+        else if (err instanceof Anthropic.RateLimitError) console.warn('[cloud-ai] rate limited; answering with the built-in engine');
+        else if (err instanceof Anthropic.APIConnectionTimeoutError) console.warn(`[cloud-ai] no answer within ${config.timeoutMs} ms; answering with the built-in engine`);
+        else if (err instanceof Anthropic.APIError) console.warn(`[cloud-ai] API error ${err.status}; answering with the built-in engine`);
+        else if (err instanceof SyntaxError) console.warn('[cloud-ai] unreadable answer; answering with the built-in engine');
+        else console.warn('[cloud-ai] failed:', err instanceof Error ? err.message : err);
         return undefined;
       }
     },
   };
 }
 
-/** The visitor-facing reply and state after Claude's answer replaces the built-in one. */
-export function withClaudeAnswer(result: TurnResult, answer: ClaudeAnswer): { reply: ChatReply; state: ChatState } {
+/** The visitor-facing reply and state after the cloud model's answer replaces the built-in one. */
+export function withCloudAnswer(result: TurnResult, answer: CloudAnswer): { reply: ChatReply; state: ChatState } {
   const state: ChatState = structuredClone(result.state);
   const reply: ChatReply = { ...result.reply };
   if (answer.answered) {
-    // The built-in engine offered a callback because it had no answer; Claude answered, so "yes" shouldn't start one.
+    // The built-in engine offered a callback because it had no answer; the cloud model answered, so "yes" shouldn't start one.
     if (state.pendingOffer === 'callback' && state.offerTurn === state.turn) state.pendingOffer = undefined;
     const keepButtons = result.reply.cta && !/\bteam\b/i.test((result.reply.suggestions ?? []).join(' '));
     reply.text = result.reply.cta ? `${answer.text} ${result.reply.cta}` : answer.text;
@@ -279,8 +279,8 @@ export function draftOf(reply: ChatReply): string {
 }
 
 /** Estimated cost in US dollars, when the model's prices are known. */
-export function claudeCost(model: string, usage: ClaudeUsage): number | undefined {
-  const p = CLAUDE_PRICES[model];
+export function cloudCost(model: string, usage: CloudUsage): number | undefined {
+  const p = CLOUD_PRICES[model];
   if (!p) return undefined;
   return (usage.input * p[0] + usage.output * p[1] + usage.cacheRead * p[2] + usage.cacheWrite * p[3]) / 1_000_000;
 }

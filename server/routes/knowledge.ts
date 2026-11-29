@@ -5,7 +5,7 @@ import { Router } from 'express';
 import { and, asc, eq } from 'drizzle-orm';
 import { requireAuth, requireRole } from '../auth.ts';
 import type { AppDeps } from '../app.ts';
-import { claudeTurn, receptionistFor, slotFinder } from '../chat.ts';
+import { cloudTurn, receptionistFor, slotFinder } from '../chat.ts';
 import { knowledgeArticles } from '../db/schema.ts';
 import { HttpError, body, bool, int, nullableStr, oneOf, route, str, uuidParam } from '../http.ts';
 import type { ArticleCategory } from '../knowledge/library.ts';
@@ -223,8 +223,8 @@ export function knowledgeRoutes(deps: AppDeps): Router {
         findSlots: slotFinder(db, org, now),
         reserve: async () => ({ ok: true, appointmentId: 'preview' }),
       }, now);
-      // The same answer a patient would get, Claude's included when it's on.
-      const improved = await claudeTurn(deps, org, receptionist, result, message, [], now).catch(() => undefined);
+      // The same answer a patient would get, the cloud model's included when it's on.
+      const improved = await cloudTurn(deps, org, receptionist, result, message, [], now).catch(() => undefined);
       if (improved) {
         const { answer } = improved;
         const llm = { model: answer.model, ms: answer.ms, answered: answer.answered, usage: answer.usage };

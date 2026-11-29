@@ -11,7 +11,7 @@ import { createApp } from '../server/app.ts';
 import { loadConfig } from '../server/config.ts';
 import { connect, runMigrations, type Database } from '../server/db/client.ts';
 import { appointments, leads, messages, organizations, outboundMessages } from '../server/db/schema.ts';
-import type { Answerer, ClaudePrompt } from '../server/claude.ts';
+import type { Answerer, CloudPrompt } from '../server/cloud-ai.ts';
 import { mergeAutomations, DEFAULT_AUTOMATIONS } from '../server/automations.ts';
 import { newUnsubscribeToken } from '../server/leads.ts';
 import type { MailMessage, Mailer } from '../server/mailer.ts';
@@ -322,26 +322,26 @@ describe('automations', { skip: !ADMIN_URL && 'set TEST_DATABASE_URL to run the 
     assert.deepEqual(applied.body.changed, { updated: 0, added: 0, retired: 0 });
   });
 
-  it('Claude answers open questions when it is on, within the daily limit, and never sees safety or booking turns', async () => {
+  it('Cloud AI answers open questions when it is on, within the daily limit, and never sees safety or booking turns', async () => {
     const db = database.db;
-    const asked: ClaudePrompt[] = [];
+    const asked: CloudPrompt[] = [];
     const fake: Answerer = {
-      model: 'claude-test',
+      model: 'test-model',
       async answer(prompt) {
         asked.push(prompt);
-        return { text: 'Gift cards are available at the front desk.', answered: true, model: 'claude-test', usage: { input: 500, output: 20, cacheRead: 4000, cacheWrite: 0 }, ms: 5 };
+        return { text: 'Gift cards are available at the front desk.', answered: true, model: 'test-model', usage: { input: 500, output: 20, cacheRead: 4000, cacheWrite: 0 }, ms: 5 };
       },
     };
-    const withClaude = createApp({ db, config: { ...config, anthropic: { ...config.anthropic, dailyLimit: 2 } }, mailer, claude: fake }).listen(0);
-    const url = `http://127.0.0.1:${(withClaude.address() as AddressInfo).port}`;
+    const withCloudAi = createApp({ db, config: { ...config, anthropic: { ...config.anthropic, dailyLimit: 2 } }, mailer, cloudAi: fake }).listen(0);
+    const url = `http://127.0.0.1:${(withCloudAi.address() as AddressInfo).port}`;
     try {
       const staff = client(() => url);
       await staff('POST', '/api/auth/login', { email: 'rae@reminder.test', password: 'password123' });
       const settings = (await staff('GET', '/api/settings')).body;
-      assert.deepEqual(settings.claude, { model: 'claude-test' });
-      assert.equal(settings.claudeEnabled, true);
+      assert.deepEqual(settings.cloudAi, { model: 'test-model' });
+      assert.equal(settings.cloudAiEnabled, true);
       const say = async (message: string) =>
-        (await client(() => url)('POST', `/api/public/chat/${settings.publicKey}`, { visitorId: `visitor_claude_${Math.random().toString(36).slice(2, 10)}`, message })).body;
+        (await client(() => url)('POST', `/api/public/chat/${settings.publicKey}`, { visitorId: `visitor_cloud_${Math.random().toString(36).slice(2, 10)}`, message })).body;
 
       const first = await say('do you sell gift cards');
       assert.equal(first.reply.text, 'Gift cards are available at the front desk.');
@@ -351,12 +351,12 @@ describe('automations', { skip: !ADMIN_URL && 'set TEST_DATABASE_URL to run the 
       const [saved] = await db.select().from(messages).where(and(eq(messages.conversationId, first.conversationId), eq(messages.role, 'assistant')));
       const meta = saved.meta as { llm?: { model: string; builtin: string }; unanswered?: boolean; question?: string };
       assert.equal(saved.body, first.reply.text);
-      assert.equal(meta.llm?.model, 'claude-test');
+      assert.equal(meta.llm?.model, 'test-model');
       assert.match(meta.llm?.builtin ?? '', /not sure|rather not guess/);
       assert.equal(meta.unanswered, false);
       assert.equal(meta.question, undefined);
 
-      // Emergencies and booking never go to Claude.
+      // Emergencies and booking never go to the cloud model.
       assert.match((await say('I knocked my tooth out playing football')).reply.text, /see a dentist immediately/);
       await say('can you see me this week?');
       assert.equal(asked.length, 1);
@@ -368,20 +368,20 @@ describe('automations', { skip: !ADMIN_URL && 'set TEST_DATABASE_URL to run the 
       assert.equal(asked.length, 2);
       assert.doesNotMatch(third.reply.text, /Gift cards/);
 
-      // The AI Center counts Claude's answers.
+      // The AI Center counts the cloud model's answers.
       const activity = (await staff('GET', '/api/ai/activity?days=7')).body;
-      assert.equal(activity.workload.claude.answers, 2);
-      assert.equal(activity.workload.claude.tokens.cacheRead, 8000);
+      assert.equal(activity.workload.cloudAi.answers, 2);
+      assert.equal(activity.workload.cloudAi.tokens.cacheRead, 8000);
       const checks = (await staff('GET', '/api/ai/checks')).body.checks as { id: string; status: string }[];
-      assert.equal(checks.find((c) => c.id === 'claude')?.status, 'ok');
+      assert.equal(checks.find((c) => c.id === 'cloudAi')?.status, 'ok');
 
       // A clinic can switch it off.
-      assert.equal((await staff('PATCH', '/api/settings', { claudeEnabled: false })).body.claudeEnabled, false);
+      assert.equal((await staff('PATCH', '/api/settings', { cloudAiEnabled: false })).body.cloudAiEnabled, false);
       await db.delete(messages).where(sql`${messages.meta} ? 'llm'`);
       await say('do you sell gift cards');
       assert.equal(asked.length, 2);
     } finally {
-      withClaude.close();
+      withCloudAi.close();
     }
   });
 });
