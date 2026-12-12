@@ -32,6 +32,8 @@ jobs:
             --remap 'https://umer-78\.github\.io/leadflow/(.+) file://${{ github.workspace }}/docs/$1'
             --exclude '^mailto:'
             --exclude '^https://fonts\.(googleapis|gstatic)\.com'
+            # Upwork answers automated checkers with 403; the profile link is real.
+            --exclude '^https://www\.upwork\.com/'
             'docs/**/*.html'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
