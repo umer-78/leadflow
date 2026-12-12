@@ -23,6 +23,7 @@ jobs:
       - uses: actions/checkout@v7
       # Absolute links to the live site are checked against the files in this
       # commit, so a new page doesn't fail before it is deployed.
+      # Upwork answers automated checkers with 403, so its (real) profile link is skipped.
       - uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
           fail: true
@@ -32,7 +33,6 @@ jobs:
             --remap 'https://umer-78\.github\.io/leadflow/(.+) file://${{ github.workspace }}/docs/$1'
             --exclude '^mailto:'
             --exclude '^https://fonts\.(googleapis|gstatic)\.com'
-            # Upwork answers automated checkers with 403; the profile link is real.
             --exclude '^https://www\.upwork\.com/'
             'docs/**/*.html'
         env:
