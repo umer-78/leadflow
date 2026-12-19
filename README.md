@@ -122,3 +122,7 @@ and the Docker image runs anywhere.
 - Email only (no SMS) for follow-ups and reminders.
 - See [docs/business/competitors.md](docs/business/competitors.md) for how LeadFlow compares with
   Weave, NexHealth and AI receptionists, and the gaps worth closing next.
+
+## License
+
+[MIT](LICENSE)
