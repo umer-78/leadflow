@@ -91,7 +91,7 @@ export function OverviewPage({ me }: PageProps) {
             <Stat label="Follow-ups delivered" value={data.kpis.followupsSent} />
           </div>
 
-          <Card title="Last 14 days" className="mt-6">
+          <Card title={`Last ${days} days`} className="mt-6">
             <ActivityChart data={data.series} />
           </Card>
 

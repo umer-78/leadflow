@@ -1,0 +1,7 @@
+/* Keeps the app's fixed sidebar and sticky phone header below the demo bar. */
+aside.fixed {
+  top: var(--demo-bar, 0px);
+}
+header.sticky {
+  top: var(--demo-bar, 0px);
+}
