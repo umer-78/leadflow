@@ -12,7 +12,8 @@
     "test": "node --import tsx --test packages/localbrain/test/*.test.ts test/*.test.ts",
     "db:generate": "drizzle-kit generate --config server/db/drizzle.config.ts",
     "eval": "tsx test/eval/bench.ts",
-    "build:site": "vite build --config vite.site.config.ts"
+    "build:site": "vite build --config vite.site.config.ts",
+    "build:app": "vite build --config vite.app.config.ts && mv docs/app/app.html docs/app/index.html && mv docs/app/app-chat.html docs/app/chat.html"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",

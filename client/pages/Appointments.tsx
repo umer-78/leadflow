@@ -1,5 +1,5 @@
 import { CalendarDays, Plus } from 'lucide-react';
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import type { PageProps } from '../App.tsx';
 import { api, useApi } from '../api.ts';
 import { dayKey, dayLabel, phone, time } from '../format.ts';
@@ -16,7 +16,8 @@ const ACTIONS: { to: AppointmentStatus; label: string; from: AppointmentStatus[]
 export function AppointmentsPage({ can }: PageProps) {
   const [showPast, setShowPast] = useState(false);
   const [creating, setCreating] = useState(false);
-  const from = new Date(Date.now() - (showPast ? 60 : 1) * 86_400_000).toISOString();
+  // Fixed per view: a new timestamp on every render changed the request path and refetched in a loop.
+  const from = useMemo(() => new Date(Date.now() - (showPast ? 60 : 1) * 86_400_000).toISOString(), [showPast]);
   const list = useApi<{ items: Appointment[] }>(`/appointments?from=${encodeURIComponent(from)}`);
   const { run } = useAction();
 
