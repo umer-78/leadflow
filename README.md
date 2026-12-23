@@ -2,6 +2,8 @@
 
 [![LeadFlow AI: the live site](.github/preview.jpg)](https://umer-78.github.io/leadflow/)
 
+**Live demos, no sign-in:** [the website and patient chat](https://umer-78.github.io/leadflow/) · [the clinic dashboard](https://umer-78.github.io/leadflow/app/) (a sample clinic, running in your browser)
+
 An AI receptionist and lead pipeline for dental clinics. It answers patients on the clinic's
 website 24/7, captures and scores leads, offers real open appointment times and books them,
 spots emergencies, follows up by email, and gives the team one dashboard for all of it.

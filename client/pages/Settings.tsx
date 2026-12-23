@@ -432,7 +432,7 @@ function WidgetTab({ s, canRotate, onRotated }: { s: Settings; canRotate: boolea
         )}
       </div>
       <Card title="Live preview" actions={<Button size="sm" variant="ghost" onClick={() => setPreview((p) => p + 1)}>Restart</Button>} padded={false}>
-        <iframe key={`${preview}-${s.publicKey}`} title="Chat preview" src={`/chat.html?key=${s.publicKey}`} className="h-[560px] w-full" />
+        <iframe key={`${preview}-${s.publicKey}`} title="Chat preview" src={`chat.html?key=${s.publicKey}`} className="h-[560px] w-full" />
         <p className="border-t border-slate-100 px-4 py-2 text-xs text-slate-500">This is the real chat: conversations started here are saved like any other.</p>
       </Card>
     </div>
