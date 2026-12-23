@@ -445,7 +445,11 @@ export function mountChat(root: HTMLElement, transport: ChatTransport, options: 
 
   function autosize() {
     input.style.height = 'auto';
-    input.style.height = `${Math.min(input.scrollHeight, 120)}px`;
+    // scrollHeight leaves out the border, so a border-box textarea set to it was
+    // 2px short and showed scroll arrows on one line. Scroll only past the cap.
+    const border = input.offsetHeight - input.clientHeight;
+    input.style.height = `${Math.min(input.scrollHeight + border, 120)}px`;
+    input.style.overflowY = input.scrollHeight + border > 120 ? 'auto' : 'hidden';
     sendBtn.disabled = busy || !input.value.trim();
   }
 

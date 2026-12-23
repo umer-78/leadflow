@@ -141,7 +141,7 @@ body:has(> .lf-root) { background: #f4f6f8; }
 
 /* composer */
 .lf-composer { display: flex; gap: 8px; align-items: flex-end; padding: 10px 14px; }
-.lf-composer textarea { flex: 1; resize: none; max-height: 120px; padding: 10px 12px; border: 1px solid var(--lf-border); border-radius: 14px; font: inherit; line-height: 1.4; background: var(--lf-surface); color: var(--lf-text); }
+.lf-composer textarea { flex: 1; resize: none; max-height: 120px; overflow-y: hidden; padding: 10px 12px; border: 1px solid var(--lf-border); border-radius: 14px; font: inherit; line-height: 1.4; background: var(--lf-surface); color: var(--lf-text); }
 .lf-composer textarea:focus { outline: 2px solid var(--lf-brand-text); outline-offset: 0; border-color: transparent; }
 .lf-send { flex: none; width: 42px; height: 42px; border: 0; border-radius: 14px; background: var(--lf-brand); color: var(--lf-brand-ink); display: grid; place-items: center; cursor: pointer; }
 .lf-send:disabled { opacity: 0.45; cursor: default; }
