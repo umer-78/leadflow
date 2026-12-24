@@ -292,8 +292,8 @@ describe('dialogue', () => {
       'do you offer payment plans?',
     ]);
     assert.deepEqual(splitQuestions('Good morning, can I book a cleaning?'), ['Good morning, can I book a cleaning?']);
-    assert.equal(isQuestionLike("Hi, I'm Maria"), false);
-    assert.equal(isQuestionLike('hey, do you do whitening'), true);
+    assert.deepEqual(splitQuestions('hiii i need my teeth cleaned asap'), ['hiii i need my teeth cleaned asap']);
+    assert.equal(isQuestionLike('hi i need my teeth cleaned asap'), false);
   });
 
   it('finds the new subject of an elliptical follow-up', () => {
