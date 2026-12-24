@@ -8,6 +8,11 @@ const QUESTION_WORDS =
   "(?:do|does|did|can|could|will|would|is|are|am|was|were|what|what's|whats|when|where|how|why|which|who|whom|should|shall|may|might|have|has|any|anything)";
 const REQUEST_WORDS = "(?:i(?:'d| would) like|i want|i need|i'm looking|im looking|book|schedule|please|tell me|give me|show me)";
 const LEAD_FILLER = /^(?:(?:and|also|plus|so|oh|ok|okay|then|btw|by the way|and also|one more thing)[,:]?\s+)+/i;
+// A greeting in front ("hi, do you take Aetna and are you open Saturday?") is not part of the questions.
+// Only splitting drops it: whether a whole message reads as a question is judged as before.
+const GREETING_LEAD = /^(?:(?:hi|hello|hey|hiya) there|good (?:morning|afternoon|evening)|hi|hello|hey|hiya)[,:!.]?\s+/i;
+/** A sentence that is only a greeting ("Hello!", "Hi there."), dropped before splitting. */
+const GREETING_ONLY = /^(?:(?:hi|hello|hey|hiya)(?: there)?|good (?:morning|afternoon|evening))[\s,.!]*$/i;
 const QUESTION_START = new RegExp(`^${QUESTION_WORDS}\\b`, 'i');
 const REQUEST_START = new RegExp(`^${REQUEST_WORDS}\\b`, 'i');
 
@@ -29,7 +34,8 @@ export function splitQuestions(text: string, max = 3): string[] {
   const pieces = whole
     .split(/(?<=[?!.])\s+(?=\S)/)
     .flatMap((s) => s.split(joiner))
-    .map((p) => p.replace(LEAD_FILLER, '').trim())
+    .filter((p) => !GREETING_ONLY.test(p.trim()))
+    .map((p) => p.replace(GREETING_LEAD, '').replace(LEAD_FILLER, '').trim())
     .filter((p) => /[a-z]/i.test(p));
   if (pieces.length < 2 || !pieces.every(isQuestionLike)) return [whole];
   if (pieces.length <= max) return pieces;
