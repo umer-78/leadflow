@@ -7,7 +7,8 @@ export type AppointmentStatus = 'REQUESTED' | 'CONFIRMED' | 'CANCELLED' | 'COMPL
 export type OutboundStatus = 'PENDING' | 'SENDING' | 'SENT' | 'LOGGED' | 'SKIPPED' | 'FAILED';
 export type Category = 'PROCEDURE' | 'CONDITION' | 'EMERGENCY' | 'AFTERCARE' | 'FAQ' | 'POLICY';
 export type DayKey = 'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat';
-export type WeeklyHours = Record<DayKey, [string, string][]>;
+/** Opening times per weekday, plus clinic-local dates (YYYY-MM-DD) the clinic is closed, such as holidays. */
+export type WeeklyHours = Record<DayKey, [string, string][]> & { closed?: string[] };
 
 export interface Me {
   user: { id: string; email: string; name: string; role: Role };

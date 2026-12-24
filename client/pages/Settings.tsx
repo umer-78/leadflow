@@ -142,12 +142,31 @@ const DAYS: { key: DayKey; label: string }[] = [
   { key: 'sun', label: 'Sunday' },
 ];
 
+/** "Fri, Dec 25, 2026" for a clinic-local date. */
+function closedDayLabel(date: string): string {
+  return new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+}
+
 function HoursTab({ s, save, canEdit }: { s: Settings; save: { busy: boolean; save: Saver }; canEdit: boolean }) {
   const [hours, setHours] = useState<WeeklyHours>(s.hours);
   const [booking, setBooking] = useState({ slotMinutes: s.slotMinutes, minNoticeHours: s.minNoticeHours });
   const dirty = JSON.stringify(hours) !== JSON.stringify(s.hours) || booking.slotMinutes !== s.slotMinutes || booking.minNoticeHours !== s.minNoticeHours;
   const invalid = DAYS.some((d) => hours[d.key].some(([a, b]) => !a || !b || a >= b));
   const setDay = (day: DayKey, value: [string, string][]) => setHours((h) => ({ ...h, [day]: value }));
+  const [newClosed, setNewClosed] = useState('');
+  const closed = hours.closed ?? [];
+  const addClosed = () => {
+    if (!newClosed || closed.includes(newClosed)) return;
+    setHours((h) => ({ ...h, closed: [...closed, newClosed].sort() }));
+    setNewClosed('');
+  };
+  const removeClosed = (date: string) =>
+    setHours((h) => {
+      const rest = closed.filter((d) => d !== date);
+      const next: WeeklyHours = { ...h, closed: rest };
+      if (!rest.length) delete next.closed;
+      return next;
+    });
 
   return (
     <>
@@ -186,6 +205,34 @@ function HoursTab({ s, save, canEdit }: { s: Settings; save: { busy: boolean; sa
               </div>
             );
           })}
+        </fieldset>
+      </Section>
+      <Section title="Closed days" description="Holidays and other days off. The assistant offers no times on these days and tells visitors you're closed.">
+        <fieldset disabled={!canEdit} className="space-y-3">
+          {closed.length ? (
+            <ul className="flex flex-wrap gap-2">
+              {closed.map((date) => (
+                <li key={date} className="flex items-center gap-2 rounded-md bg-slate-100 px-2.5 py-1 text-sm text-slate-700">
+                  {closedDayLabel(date)}
+                  {canEdit && (
+                    <button type="button" aria-label={`Remove ${closedDayLabel(date)}`} className="text-slate-500 hover:text-red-700" onClick={() => removeClosed(date)}>
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-slate-500">No closed days set.</p>
+          )}
+          {canEdit && (
+            <div className="flex items-center gap-2">
+              <Input aria-label="Closed day" type="date" value={newClosed} className="w-44" onChange={(e) => setNewClosed(e.target.value)} />
+              <Button disabled={!newClosed || closed.includes(newClosed)} onClick={addClosed}>
+                <Plus size={16} /> Add closed day
+              </Button>
+            </div>
+          )}
         </fieldset>
       </Section>
       <Section
