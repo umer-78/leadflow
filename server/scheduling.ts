@@ -111,6 +111,12 @@ export function hoursOn(hours: WeeklyHours, weekday: number): [string, string][]
   return hours[DAY_KEYS[weekday]] ?? [];
 }
 
+/** Opening times on a clinic-local date (YYYY-MM-DD): none on a closed day such as a holiday. */
+export function intervalsOn(hours: WeeklyHours, date: string): [string, string][] {
+  if (hours.closed?.includes(date)) return [];
+  return hoursOn(hours, weekdayOf(parseISODate(date)));
+}
+
 const intervalsLabel = (iv: [string, string][]) => iv.map(([a, b]) => `${formatTime(a)}–${formatTime(b)}`).join(', ');
 
 /** Human summary, grouping consecutive days with identical hours: "Mon–Fri 9 AM–5 PM; Sat 9 AM–1 PM; Sun closed". */
@@ -141,7 +147,7 @@ export function describeDay(hours: WeeklyHours, date: string): string {
 export function isOpenAt(hours: WeeklyHours, d: Date, tz: string): boolean {
   const z = utcToZoned(d, tz);
   const now = toMinutes(z.time);
-  return hoursOn(hours, z.weekday).some(([a, b]) => now >= toMinutes(a) && now < toMinutes(b));
+  return intervalsOn(hours, z.date).some(([a, b]) => now >= toMinutes(a) && now < toMinutes(b));
 }
 
 /** The next time the clinic opens after `now` (within a week), or undefined. */
@@ -149,7 +155,7 @@ export function nextOpening(hours: WeeklyHours, now: Date, tz: string): Date | u
   const today = utcToZoned(now, tz).date;
   for (let i = 0; i < 8; i++) {
     const date = toISODate(addDays(parseISODate(today), i));
-    for (const [open] of hoursOn(hours, weekdayOf(parseISODate(date)))) {
+    for (const [open] of intervalsOn(hours, date)) {
       const at = zonedToUtc(date, open, tz);
       if (at.getTime() > now.getTime()) return at;
     }
@@ -197,7 +203,7 @@ export function findSlots(q: SlotQuery): Date[] {
 
   for (let i = 0; i < horizon && candidates.length < 200; i++) {
     const date = toISODate(addDays(parseISODate(start), i));
-    for (const [open, close] of hoursOn(q.hours, weekdayOf(parseISODate(date)))) {
+    for (const [open, close] of intervalsOn(q.hours, date)) {
       for (let m = toMinutes(open); m + q.slotMinutes <= toMinutes(close); m += q.slotMinutes) {
         if (q.partOfDay) {
           const [lo, hi] = PART_RANGES[q.partOfDay];

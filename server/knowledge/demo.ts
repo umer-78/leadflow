@@ -6,6 +6,10 @@
 import type { WeeklyHours } from '../db/schema.ts';
 import { LIBRARY, type LibraryArticle } from './library.ts';
 
+/** New Year's Day and Christmas Day this year and next: the demo clinic's closed days. */
+const year = new Date().getUTCFullYear();
+const DEMO_CLOSED_DAYS = [year, year + 1].flatMap((y) => [`${y}-01-01`, `${y}-12-25`]);
+
 export const DEMO_CLINIC = {
   name: 'Brightside Dental (Demo)',
   slug: 'brightside-demo',
@@ -24,6 +28,7 @@ export const DEMO_CLINIC = {
     thu: [['08:00', '17:00']],
     fri: [['08:00', '15:00']],
     sat: [['09:00', '13:00']],
+    closed: DEMO_CLOSED_DAYS,
   } as WeeklyHours,
   slotMinutes: 30,
   minNoticeHours: 2,
