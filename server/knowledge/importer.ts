@@ -873,7 +873,7 @@ function time24(value: unknown): string | undefined {
 
 /** Opening hours from schema.org data: openingHoursSpecification or "Mo-Fr 08:00-17:00" strings. */
 export function hoursFromStructuredData(node: Record<string, unknown>): WeeklyHours | undefined {
-  const hours = Object.fromEntries(DAY_KEYS.map((d) => [d, [] as [string, string][]])) as WeeklyHours;
+  const hours: WeeklyHours = Object.fromEntries(DAY_KEYS.map((d) => [d, [] as [string, string][]])) as Record<DayKey, [string, string][]>;
   let any = false;
   const add = (day: DayKey | undefined, open?: string, close?: string) => {
     if (!day || !open || !close || open >= close || hours[day].length >= 3) return;
