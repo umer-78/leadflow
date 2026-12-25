@@ -15,6 +15,8 @@ import { publicUser } from './auth.ts';
 
 const ROLES: Role[] = ['OWNER', 'ADMIN', 'STAFF', 'VIEWER'];
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const MAX_CLOSED_DAYS = 60;
 
 function parseHours(v: unknown): WeeklyHours {
   if (!v || typeof v !== 'object') throw new HttpError(400, 'hours must be an object keyed by day.');
@@ -29,6 +31,11 @@ function parseHours(v: unknown): WeeklyHours {
       return [pair[0], pair[1]] as [string, string];
     });
   }
+  const closed = (v as Record<string, unknown>).closed ?? [];
+  if (!Array.isArray(closed) || closed.length > MAX_CLOSED_DAYS || !closed.every((d) => typeof d === 'string' && DATE.test(d))) {
+    throw new HttpError(400, `hours.closed must be a list of up to ${MAX_CLOSED_DAYS} dates (YYYY-MM-DD).`);
+  }
+  if (closed.length) out.closed = [...new Set(closed as string[])].sort();
   return out;
 }
 

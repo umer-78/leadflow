@@ -1916,7 +1916,8 @@ export class Receptionist {
       };
     }
     if (c.u.date && !/\b(now|right now|currently)\b/i.test(c.text)) {
-      const day = describeDay(hours, c.u.date.date);
+      // A holiday or other closed date counts as closed, whatever the weekday's usual hours.
+      const day = hours.closed?.includes(c.u.date.date) ? 'closed' : describeDay(hours, c.u.date.date);
       const closed = day === 'closed';
       const lead = yesNo ? (closed !== asksClosed ? 'No — ' : 'Yes — ') : '';
       return {
