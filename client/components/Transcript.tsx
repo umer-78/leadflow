@@ -43,7 +43,7 @@ export function Transcript({ messages }: { messages: Message[] }) {
             >
               {m.body}
             </div>
-            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
               <span>{m.role === 'visitor' ? 'Visitor' : 'Assistant'} · {time(m.createdAt)}</span>
               {m.role === 'assistant' && m.meta.safety && (
                 <Badge tone="red">
@@ -57,7 +57,7 @@ export function Transcript({ messages }: { messages: Message[] }) {
               )}
             </div>
             {explain && m.role === 'assistant' && (
-              <div className="mt-1 max-w-[85%] rounded-lg bg-slate-100 px-3 py-2 text-[11px] text-slate-600">
+              <div className="mt-1 max-w-[85%] rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-600">
                 <p>
                   <span className="font-medium">Action:</span> {SKILL_LABELS[m.meta.skill ?? ''] ?? m.meta.skill ?? '—'}
                 </p>

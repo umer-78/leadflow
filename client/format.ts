@@ -19,6 +19,37 @@ export const dayKey = (iso: string) => {
   return parts;
 };
 
+/** Minutes after midnight at the clinic. */
+export function localMinutes(iso: string): number {
+  const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: clinicTimeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso)).split(':').map(Number);
+  return h * 60 + m;
+}
+
+/** Today at the clinic (YYYY-MM-DD), wherever the person reading is. */
+export const clinicToday = () => dayKey(new Date().toISOString());
+
+/** Clinic-local dates are plain strings: the sums happen at noon UTC, away from any clock change. */
+export function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+/** 0 is Sunday. */
+export const weekdayOf = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
+/** The Monday of the week a date is in. */
+export const weekStart = (date: string) => addDays(date, -((weekdayOf(date) + 6) % 7));
+export const formatDay = (date: string, opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', ...opts }).format(new Date(`${date}T12:00:00Z`));
+
+/** 870 -> "2:30 PM" */
+export function clock(minutes: number): string {
+  const h = Math.floor(minutes / 60) % 24;
+  const m = minutes % 60;
+  return `${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h >= 12 ? 'PM' : 'AM'}`;
+}
+/** 870 -> "14:30", what time inputs and the API use. */
+export const hhmm = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+export const toMinutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+
 export function timeAgo(iso: string): string {
   const s = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
   if (s < 0) {
@@ -35,6 +66,9 @@ export function timeAgo(iso: string): string {
 }
 
 export const money = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
+
+/** $12,400 becomes "$12.4k", for tight places. */
+export const compactMoney = (n: number) => (n >= 1000 ? `$${(n / 1000).toFixed(n >= 100_000 || n % 1000 === 0 ? 0 : 1)}k` : money(n));
 
 export function phone(p: string | null | undefined): string {
   if (!p) return '';
