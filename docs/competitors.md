@@ -33,7 +33,8 @@ site before quoting a number to a prospect.
 | Books appointments | Suites and AI receptionists | **Yes**, in chat, inside opening hours |
 | Emergency triage | Claimed by AI receptionists | **Yes**. ER / urgent / soon rules and instant staff alerts |
 | Lead capture, scoring and follow-up sequences | Rare in suites | **Yes**. Follow-ups on day 0/1/3/7 stop on reply, booking or opt-out |
-| Appointment reminders with confirm / cancel | Standard | **Yes**. Email at 24 h and 2 h with a confirm / cancel page; cancellations alert the team |
+| Appointment reminders with confirm / cancel | Standard | **Yes**. Email at 24 h and 2 h with a page to confirm, move or cancel the visit; changes alert the team |
+| Staff calendar with drag to move, and a feed for Google Calendar, Outlook and Apple Calendar | Standard | **Yes**. The feed is one way |
 | Waitlist backfill when a visit is cancelled | Common | **Yes**. First three waitlisted patients are told about the opening |
 | Recall (hygiene check-ups) | Standard, often 6/12/18 months overdue | **Yes**. After a completed visit, after 6 months by default (configurable) |
 | No-show follow-up | Common | **Yes**. Skipped if the patient has already rebooked |
