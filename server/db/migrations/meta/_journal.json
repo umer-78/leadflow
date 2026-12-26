@@ -29,6 +29,13 @@
       "when": 1793384001165,
       "tag": "0003_claude_mode",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798162500406,
+      "tag": "0004_calendar_feed",
+      "breakpoints": true
     }
   ]
 }

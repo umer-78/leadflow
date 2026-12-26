@@ -251,3 +251,30 @@ export function findSlots(q: SlotQuery): Date[] {
   }
   return picked.sort((a, b) => a.at.getTime() - b.at.getTime()).map((c) => c.at);
 }
+
+export interface DayQuery {
+  /** Clinic-local date (YYYY-MM-DD). */
+  date: string;
+  now: Date;
+  tz: string;
+  hours: WeeklyHours;
+  slotMinutes: number;
+  minNoticeHours: number;
+  busy: { start: Date; end: Date }[];
+}
+
+/** Every bookable start time on one clinic-local day, in order. */
+export function openTimes(q: DayQuery): Date[] {
+  const earliest = q.now.getTime() + q.minNoticeHours * 3_600_000;
+  const out: Date[] = [];
+  for (const [open, close] of intervalsOn(q.hours, q.date)) {
+    for (let m = toMinutes(open); m + q.slotMinutes <= toMinutes(close); m += q.slotMinutes) {
+      const at = zonedToUtc(q.date, fromMinutes(m), q.tz);
+      const end = at.getTime() + q.slotMinutes * 60_000;
+      if (at.getTime() < earliest) continue;
+      if (q.busy.some((b) => at.getTime() < b.end.getTime() && end > b.start.getTime())) continue;
+      out.push(at);
+    }
+  }
+  return out;
+}

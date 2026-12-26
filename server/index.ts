@@ -47,7 +47,7 @@ async function main() {
     app.use(express.static(dist, { index: false, maxAge: '1h' }));
     // The dashboard's page is read once, so serving it doesn't touch the disk on every request.
     const indexHtml = await readFile(path.join(dist, 'index.html'), 'utf8');
-    app.get(/^\/(?!api\/|u\/|a\/).*/, (_req, res) => res.type('html').send(indexHtml));
+    app.get(/^\/(?!api\/|u\/|a\/|cal\/).*/, (_req, res) => res.type('html').send(indexHtml));
   } else {
     const { createServer } = await import('vite');
     const vite = await createServer({ root, server: { middlewareMode: true }, appType: 'spa' });
