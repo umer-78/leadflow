@@ -164,6 +164,8 @@ export interface Settings {
   isDemo: boolean;
   emailLive?: boolean;
   publicUrl?: string | null;
+  /** Secret part of the calendar feed's address; null while the feed is off (admins only). */
+  calendarToken?: string | null;
 }
 
 export interface TeamMember {
@@ -182,11 +184,18 @@ export interface Overview {
     leads: number;
     highIntent: number;
     appointmentsRequested: number;
+    booked: number;
     bookingRate: number;
     pipelineValue: number;
     followupsSent: number;
     answerRate: number;
   };
+  /** The same length of time just before this period. */
+  previous: { conversations: number; leads: number; highIntent: number; appointmentsRequested: number; pipelineValue: number };
+  /** What came in while the clinic was closed. */
+  afterHours: { conversations: number; leads: number; value: number };
+  openNow: boolean;
+  today: Appointment[];
   series: { day: string; conversations: number; leads: number }[];
   attention: {
     id: string;
@@ -200,6 +209,19 @@ export interface Overview {
   recentLeads: Lead[];
   upcoming: Appointment[];
   unanswered: { conversationId: string; question: string; createdAt: string }[];
+}
+
+export interface BoardColumn {
+  status: LeadStatus;
+  total: number;
+  value: number;
+  items: Lead[];
+}
+
+export interface SearchResults {
+  leads: Pick<Lead, 'id' | 'name' | 'email' | 'phone' | 'serviceInterest' | 'status'>[];
+  conversations: { id: string; leadName: string | null; createdAt: string; text: string }[];
+  articles: { id: string; title: string; category: Category }[];
 }
 
 export interface Plan {

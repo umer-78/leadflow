@@ -1,63 +1,28 @@
-/**
- * End-to-end API tests against a real PostgreSQL database.
- * Set TEST_DATABASE_URL to a server URL the tests may create databases on,
- * e.g. postgresql://postgres:postgres@localhost:5432/postgres
- */
+/** End-to-end API tests against a real PostgreSQL database (see app.ts). */
 import assert from 'node:assert/strict';
-import type { AddressInfo } from 'node:net';
-import type { Server } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 import { and, eq } from 'drizzle-orm';
-import pg from 'pg';
-import { createApp } from '../server/app.ts';
-import { loadConfig } from '../server/config.ts';
-import { connect, runMigrations, type Database } from '../server/db/client.ts';
+import type { Config } from '../server/config.ts';
+import type { Database } from '../server/db/client.ts';
 import { conversations, knowledgeArticles, leads, organizations, outboundMessages } from '../server/db/schema.ts';
 import { syncLibrary } from '../server/knowledge/sync.ts';
-import { fakeSite } from './fixtures/clinic-site.ts';
 import type { MailMessage, Mailer } from '../server/mailer.ts';
-import { ensureDemo } from '../server/orgs.ts';
 import { processDue } from '../server/worker.ts';
+import { needsDatabase, startApp, type Call, type TestApp } from './app.ts';
 
-const ADMIN_URL = process.env.TEST_DATABASE_URL;
-
-type Call = (method: string, path: string, body?: unknown) => Promise<{ status: number; body: any; text: string }>;
-
-describe('API', { skip: !ADMIN_URL && 'set TEST_DATABASE_URL to run the API tests' }, () => {
-  const dbName = `leadflow_test_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+describe('API', needsDatabase, () => {
+  let app: TestApp;
   let database: Database;
-  let server: Server;
-  let base = '';
-  const sent: MailMessage[] = [];
-  const mailer: Mailer = {
-    live: true,
-    async send(m) {
-      sent.push(m);
-      return { id: `test-${sent.length}` };
-    },
-  };
-  const config = loadConfig({ env: 'test', publicUrl: 'https://app.test', seedDemo: false });
+  let sent: MailMessage[];
+  let mailer: Mailer;
+  let config: Config;
+  let client: () => Call;
 
-  function client(): Call {
-    let cookie = '';
-    return async (method, path, body) => {
-      const res = await fetch(base + path, {
-        method,
-        headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(cookie ? { cookie } : {}) },
-        body: body !== undefined ? JSON.stringify(body) : undefined,
-      });
-      const setCookie = res.headers.get('set-cookie');
-      if (setCookie) cookie = setCookie.split(';')[0];
-      const text = await res.text();
-      let parsed: unknown = text;
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        /* html */
-      }
-      return { status: res.status, body: parsed, text };
-    };
-  }
+  before(async () => {
+    app = await startApp();
+    ({ database, sent, mailer, config, client } = app);
+  });
+  after(() => app?.close());
 
   /** A website visitor talking to a clinic's chat. */
   function visitor(key: string, id = `visitor_${Math.random().toString(36).slice(2, 12)}`) {
@@ -76,29 +41,6 @@ describe('API', { skip: !ADMIN_URL && 'set TEST_DATABASE_URL to run the API test
       },
     };
   }
-
-  before(async () => {
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    await admin.connect();
-    await admin.query(`create database ${dbName}`);
-    await admin.end();
-    const url = new URL(ADMIN_URL!);
-    url.pathname = `/${dbName}`;
-    database = connect(url.toString());
-    await runMigrations(database.db);
-    await ensureDemo(database.db);
-    server = createApp({ db: database.db, config, mailer, fetchPage: fakeSite() }).listen(0);
-    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  });
-
-  after(async () => {
-    server?.close();
-    await database?.close();
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    await admin.connect();
-    await admin.query(`drop database if exists ${dbName} with (force)`);
-    await admin.end();
-  });
 
   it('reports health', async () => {
     const r = await client()('GET', '/api/health');
@@ -303,6 +245,28 @@ describe('API', { skip: !ADMIN_URL && 'set TEST_DATABASE_URL to run the API test
     assert.equal((await staff('POST', '/api/knowledge/import', { url: 'https://www.smilestudio.example' })).status, 403);
   });
 
+  it('deletes a lead, and their chats too when they ask to be forgotten', async () => {
+    const owner = client();
+    await owner('POST', '/api/auth/login', { email: 'demo@leadflow.local', password: 'demo1234' });
+    for (const forget of [false, true]) {
+      const name = forget ? 'forget-me' : 'keep-my-chat';
+      const v = visitor('pk_demo_brightside');
+      await v.say(`How long do implants last? My email is ${name}@example.com`);
+      const lead = (await owner('GET', `/api/leads?q=${name}`)).body.items[0];
+      assert.equal((await owner('DELETE', `/api/leads/${lead.id}${forget ? '?chats=1' : ''}`)).status, 200);
+      assert.equal((await owner('GET', `/api/leads/${lead.id}`)).status, 404);
+      assert.equal((await owner('GET', `/api/conversations/${v.conversationId}`)).status, forget ? 404 : 200);
+    }
+    // Another clinic can't delete anything, and loses nothing by trying.
+    const stranger = client();
+    await stranger('POST', '/api/auth/signup', { clinicName: 'Nosy Dental', name: 'Nora', email: 'nora@nosy.test', password: 'password123' });
+    const v = visitor('pk_demo_brightside');
+    await v.say('Do you do crowns? My email is safe@example.com');
+    const safe = (await owner('GET', '/api/leads?q=safe@example.com')).body.items[0];
+    assert.equal((await stranger('DELETE', `/api/leads/${safe.id}?chats=1`)).status, 404);
+    assert.equal((await owner('GET', `/api/conversations/${v.conversationId}`)).status, 200);
+  });
+
   it('validates input', async () => {
     const http = client();
     assert.equal((await http('POST', '/api/public/chat/pk_demo_brightside', { visitorId: 'visitor_123456', message: 'x'.repeat(1001) })).status, 400);
@@ -320,5 +284,44 @@ describe('API', { skip: !ADMIN_URL && 'set TEST_DATABASE_URL to run the API test
     const r = await owner('POST', '/api/appointments', { name: 'Walk In', service: 'Check-up and cleaning', date: '2030-01-15', time: '09:00' });
     assert.equal(r.status, 201);
     assert.equal(r.body.startsAt, '2030-01-15T14:00:00.000Z');
+  });
+
+  it('sums up the period, the one before it and what came in after hours', async () => {
+    const owner = client();
+    await owner('POST', '/api/auth/login', { email: 'demo@leadflow.local', password: 'demo1234' });
+    const { body } = await owner('GET', '/api/overview?days=7');
+    assert.equal(body.series.length, 7);
+    assert.equal((await owner('GET', '/api/overview?days=30')).body.series.length, 30);
+    assert.ok(body.kpis.conversations > 0);
+    assert.ok(body.kpis.booked <= body.kpis.leads);
+    assert.deepEqual(Object.keys(body.previous).sort(), ['appointmentsRequested', 'conversations', 'highIntent', 'leads', 'pipelineValue']);
+    assert.ok(body.afterHours.conversations <= body.kpis.conversations);
+    assert.ok(Array.isArray(body.today));
+  });
+
+  it('shows the pipeline by stage and finds leads, chats and articles', async () => {
+    const owner = client();
+    await owner('POST', '/api/auth/login', { email: 'demo@leadflow.local', password: 'demo1234' });
+    const lead = (await owner('POST', '/api/leads', { name: 'Zelda Findme', phone: '555-777-1212', serviceInterest: 'Dental implants' })).body;
+    const board = (await owner('GET', '/api/leads/board')).body.columns as { status: string; total: number; items: { id: string }[] }[];
+    assert.deepEqual(board.map((c) => c.status), ['NEW', 'CONTACTED', 'QUALIFIED', 'BOOKED', 'WON', 'LOST']);
+    assert.ok(board[0].items.some((l) => l.id === lead.id));
+
+    const chat = visitor('pk_demo_brightside');
+    await chat.say('Do you have parking near the pineapple statue?');
+    const found = (await owner('GET', '/api/search?q=pineapple')).body;
+    assert.equal(found.conversations[0].id, chat.conversationId);
+    assert.match(found.conversations[0].text, /pineapple/);
+    assert.equal((await owner('GET', '/api/search?q=7771212')).body.leads[0].id, lead.id);
+    assert.ok((await owner('GET', '/api/search?q=implant')).body.articles.length > 0);
+    // A search is a search, not a pattern.
+    assert.equal((await owner('GET', '/api/search?q=%25%25')).body.leads.length, 0);
+
+    // Another clinic finds nothing of it.
+    const stranger = client();
+    await stranger('POST', '/api/auth/signup', { clinicName: 'Elsewhere Dental', name: 'Eve', email: 'eve@elsewhere.test', password: 'password123' });
+    const none = (await stranger('GET', '/api/search?q=Zelda')).body;
+    assert.deepEqual([none.leads.length, none.conversations.length], [0, 0]);
+    assert.ok((await stranger('GET', '/api/leads/board')).body.columns.every((c: { total: number }) => c.total === 0));
   });
 });
