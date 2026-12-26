@@ -6,12 +6,12 @@ import { Transcript } from '../components/Transcript.tsx';
 import { dateTime, phone, timeAgo } from '../format.ts';
 import { navigate } from '../router.ts';
 import type { Conversation, Lead, Message } from '../types.ts';
-import { Badge, Button, Card, Drawer, EmptyState, ErrorNote, Loading, PageHeader, TierBadge, cx, useAction } from '../ui.tsx';
+import { Badge, Button, Card, Drawer, EmptyState, ErrorNote, Loading, PageHeader, Segmented, TierBadge, useAction } from '../ui.tsx';
 
 const FILTERS = [
-  { key: 'all', label: 'All' },
-  { key: 'attention', label: 'Needs attention' },
-  { key: 'leads', label: 'Became leads' },
+  { value: 'all', label: 'All' },
+  { value: 'attention', label: 'Needs attention' },
+  { value: 'leads', label: 'Became leads' },
 ];
 
 export function ConversationsPage({ can, conversationId }: PageProps & { conversationId?: string }) {
@@ -22,22 +22,16 @@ export function ConversationsPage({ can, conversationId }: PageProps & { convers
   return (
     <>
       <PageHeader title="Conversations" subtitle="Every chat on your website, with what the assistant understood and why it answered the way it did." />
-      <div className="mb-4 flex gap-1 rounded-lg bg-slate-100 p-1 text-sm sm:inline-flex" role="tablist">
-        {FILTERS.map((f) => (
-          <button
-            key={f.key}
-            type="button"
-            role="tab"
-            aria-selected={filter === f.key}
-            onClick={() => {
-              setFilter(f.key);
-              setOffset(0);
-            }}
-            className={cx('flex-1 whitespace-nowrap rounded-md px-3 py-1.5 font-medium', filter === f.key ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900')}
-          >
-            {f.label}
-          </button>
-        ))}
+      <div className="mb-4">
+        <Segmented
+          label="Show"
+          value={filter}
+          options={FILTERS}
+          onChange={(f) => {
+            setFilter(f);
+            setOffset(0);
+          }}
+        />
       </div>
 
       {list.error && <ErrorNote error={list.error} onRetry={list.reload} />}
@@ -104,9 +98,10 @@ function ConversationPanel({ id, can, onClose, onChanged }: { id: string; can: P
     <Drawer
       open
       onClose={onClose}
+      label="Conversation"
       title={
         <div>
-          <h2 className="text-lg font-semibold text-slate-900">Conversation</h2>
+          <h2 className="font-serif text-xl font-semibold text-slate-900">Conversation</h2>
           {c && <p className="text-xs text-slate-500">Started {dateTime(c.createdAt)}{c.pageUrl ? ` · ${c.pageUrl}` : ''}</p>}
         </div>
       }

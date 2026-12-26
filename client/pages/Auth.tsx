@@ -97,7 +97,7 @@ export function AuthPage({ onSignedIn }: { onSignedIn: () => void }) {
             {mode === 'login' ? 'New to LeadFlow? ' : 'Already have an account? '}
             <button
               type="button"
-              className="font-medium text-teal-700 hover:underline"
+              className="font-medium text-teal-700 tap hover:underline"
               onClick={() => {
                 setMode(mode === 'login' ? 'signup' : 'login');
                 setError(undefined);
