@@ -11,7 +11,7 @@ import { QA, SCRIPTS } from './eval/cases.ts';
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const readme = read('README.md');
 const page = read('docs/index.html');
-const text = (html: string) => html.replace(/&amp;/g, '&').replace(/<[^>]+>/g, '').trim();
+const text = (html: string) => html.split(/<[^>]*>/).join('').replaceAll('&amp;', '&').trim();
 
 describe('what we say about LeadFlow', () => {
   it('sells exactly the plans the app knows, at the same prices', () => {
