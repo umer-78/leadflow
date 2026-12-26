@@ -1,6 +1,7 @@
 /**
  * Clinic settings, team management and the user's own profile.
  */
+import crypto from 'node:crypto';
 import { Router } from 'express';
 import { and, count, eq, ne, sql } from 'drizzle-orm';
 import { hashPassword, requireAuth, requireRole, roleAtLeast, verifyPassword } from '../auth.ts';
@@ -15,6 +16,8 @@ import { publicUser } from './auth.ts';
 
 const ROLES: Role[] = ['OWNER', 'ADMIN', 'STAFF', 'VIEWER'];
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const MAX_CLOSED_DAYS = 60;
 
 function parseHours(v: unknown): WeeklyHours {
   if (!v || typeof v !== 'object') throw new HttpError(400, 'hours must be an object keyed by day.');
@@ -29,6 +32,11 @@ function parseHours(v: unknown): WeeklyHours {
       return [pair[0], pair[1]] as [string, string];
     });
   }
+  const closed = (v as Record<string, unknown>).closed ?? [];
+  if (!Array.isArray(closed) || closed.length > MAX_CLOSED_DAYS || !closed.every((d) => typeof d === 'string' && DATE.test(d))) {
+    throw new HttpError(400, `hours.closed must be a list of up to ${MAX_CLOSED_DAYS} dates (YYYY-MM-DD).`);
+  }
+  if (closed.length) out.closed = [...new Set(closed as string[])].sort();
   return out;
 }
 
@@ -72,6 +80,8 @@ export function settingsRoutes(deps: AppDeps): Router {
         publicUrl: deps.config.publicUrl ?? null,
         // The cloud model is available only when the server has an Anthropic API key.
         cloudAi: deps.cloudAi ? { model: deps.cloudAi.model } : null,
+        // Whoever has this address can read the schedule, so only admins see it.
+        ...(roleAtLeast(req.auth!.user.role, 'ADMIN') ? { calendarToken: req.auth!.org.calendarToken } : {}),
       });
     })
   );
@@ -128,6 +138,30 @@ export function settingsRoutes(deps: AppDeps): Router {
         .returning();
       await logActivity(db, updated.id, 'WIDGET_KEY_ROTATED', 'ORGANIZATION', updated.id, {}, req.auth!.user.id);
       res.json(settingsView(updated));
+    })
+  );
+
+  /** Turn the calendar feed on, or give it a new address (the old one stops working). */
+  r.post(
+    '/settings/calendar',
+    requireRole('ADMIN'),
+    route(async (req, res) => {
+      const org = req.auth!.org;
+      const calendarToken = crypto.randomBytes(24).toString('base64url');
+      await db.update(organizations).set({ calendarToken, updatedAt: new Date() }).where(eq(organizations.id, org.id));
+      await logActivity(db, org.id, org.calendarToken ? 'CALENDAR_LINK_CHANGED' : 'CALENDAR_LINK_CREATED', 'ORGANIZATION', org.id, {}, req.auth!.user.id);
+      res.json({ calendarToken });
+    })
+  );
+
+  r.delete(
+    '/settings/calendar',
+    requireRole('ADMIN'),
+    route(async (req, res) => {
+      const org = req.auth!.org;
+      await db.update(organizations).set({ calendarToken: null, updatedAt: new Date() }).where(eq(organizations.id, org.id));
+      await logActivity(db, org.id, 'CALENDAR_LINK_REMOVED', 'ORGANIZATION', org.id, {}, req.auth!.user.id);
+      res.json({ calendarToken: null });
     })
   );
 

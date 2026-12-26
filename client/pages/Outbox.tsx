@@ -1,6 +1,5 @@
 import { Mail } from 'lucide-react';
 import { useState } from 'react';
-import type { PageProps } from '../App.tsx';
 import { useApi } from '../api.ts';
 import { dateTime, outboundLabel } from '../format.ts';
 import type { Outbound } from '../types.ts';
@@ -8,7 +7,7 @@ import { Button, Card, EmptyState, ErrorNote, Loading, Modal, OutboundStatusBadg
 
 const KIND = (o: Outbound) => outboundLabel(o);
 
-export function OutboxPage(_: PageProps) {
+export function OutboxPage() {
   const [offset, setOffset] = useState(0);
   const list = useApi<{ items: Outbound[]; total: number; emailLive: boolean }>(`/outbox?limit=50&offset=${offset}`);
   const [open, setOpen] = useState<Outbound>();
@@ -29,32 +28,54 @@ export function OutboxPage(_: PageProps) {
         ) : !list.data?.items.length ? (
           <EmptyState icon={<Mail size={28} />} title="No emails yet" text="Follow-ups start when a lead leaves an email address. Alerts go to your notification email." />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-left text-sm">
-              <thead className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
-                <tr>
-                  <th className="px-4 py-2.5 font-medium">When</th>
-                  <th className="px-4 py-2.5 font-medium">Type</th>
-                  <th className="px-4 py-2.5 font-medium">To</th>
-                  <th className="px-4 py-2.5 font-medium">Subject</th>
-                  <th className="px-4 py-2.5 font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {list.data.items.map((o) => (
-                  <tr key={o.id} className="cursor-pointer hover:bg-slate-50" onClick={() => setOpen(o)}>
-                    <td className="whitespace-nowrap px-4 py-3 text-slate-600">{dateTime(o.sentAt ?? o.scheduledFor)}</td>
-                    <td className="whitespace-nowrap px-4 py-3 text-slate-700">{KIND(o)}</td>
-                    <td className="max-w-[200px] truncate px-4 py-3 text-slate-700">{o.leadName ? `${o.leadName} · ` : ''}{o.toAddress || '—'}</td>
-                    <td className="max-w-[260px] truncate px-4 py-3 text-slate-900">{o.body ? o.subject : <span className="text-slate-400">Written when sent</span>}</td>
-                    <td className="px-4 py-3">
+          <>
+            <ul className="divide-y divide-slate-100 md:hidden">
+              {list.data.items.map((o) => (
+                <li key={o.id}>
+                  <button type="button" onClick={() => setOpen(o)} className="block w-full px-4 py-3 text-left">
+                    <span className="flex items-center justify-between gap-3">
+                      <span className="truncate text-sm font-medium text-slate-900">{o.leadName ?? o.toAddress ?? 'Your team'}</span>
                       <OutboundStatusBadge status={o.status} reason={o.statusReason} />
-                    </td>
+                    </span>
+                    <span className="mt-0.5 block truncate text-xs text-slate-600">{o.body ? o.subject : 'Written when it is sent'}</span>
+                    <span className="mt-1.5 block text-xs text-slate-500">
+                      {KIND(o)}, {dateTime(o.sentAt ?? o.scheduledFor)}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full min-w-[720px] text-left text-sm">
+                <thead className="border-b border-slate-200 text-xs text-slate-500">
+                  <tr>
+                    <th className="px-4 py-2.5 font-medium">When</th>
+                    <th className="px-4 py-2.5 font-medium">Type</th>
+                    <th className="px-4 py-2.5 font-medium">To</th>
+                    <th className="px-4 py-2.5 font-medium">Subject</th>
+                    <th className="px-4 py-2.5 font-medium">Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {list.data.items.map((o) => (
+                    <tr key={o.id} className="cursor-pointer hover:bg-slate-50" onClick={() => setOpen(o)}>
+                      <td className="whitespace-nowrap px-4 py-3 text-slate-600">{dateTime(o.sentAt ?? o.scheduledFor)}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-slate-700">{KIND(o)}</td>
+                      <td className="max-w-[200px] truncate px-4 py-3 text-slate-700">{o.leadName ? `${o.leadName} · ` : ''}{o.toAddress || '—'}</td>
+                      <td className="max-w-[260px] truncate px-4 py-3 text-slate-900">
+                        <button type="button" className="max-w-full truncate text-left tap hover:underline" onClick={() => setOpen(o)}>
+                          {o.body ? o.subject : <span className="text-slate-500">Written when it is sent</span>}
+                        </button>
+                      </td>
+                      <td className="px-4 py-3">
+                        <OutboundStatusBadge status={o.status} reason={o.statusReason} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </Card>
       {list.data && list.data.total > 50 && (

@@ -15,8 +15,8 @@ import type { Answerer, CloudPrompt } from '../server/cloud-ai.ts';
 import { mergeAutomations, DEFAULT_AUTOMATIONS } from '../server/automations.ts';
 import { newUnsubscribeToken } from '../server/leads.ts';
 import type { MailMessage, Mailer } from '../server/mailer.ts';
-import { utcToZoned, zonedToUtc } from '../server/scheduling.ts';
 import { processDue, runSweeps } from '../server/worker.ts';
+import { utcToZoned, zonedToUtc } from '../server/scheduling.ts';
 
 const ADMIN_URL = process.env.TEST_DATABASE_URL;
 const HOUR = 3_600_000;
@@ -111,7 +111,10 @@ describe('automations', { skip: !ADMIN_URL && 'set TEST_DATABASE_URL to run the 
   async function book(name: string, email: string, startsAt: Date, extra: Record<string, unknown> = {}) {
     const r = await owner('POST', '/api/appointments', { startsAt: startsAt.toISOString(), service: 'Check-up and cleaning', name, email, ...extra });
     assert.equal(r.status, 201, JSON.stringify(r.body));
-    return r.body as { id: string; leadId: string; manageToken: string };
+    // The patient's private link is never in an API answer: read it where the reminder does.
+    assert.equal('manageToken' in r.body, false);
+    const [row] = await database.db.select({ manageToken: appointments.manageToken }).from(appointments).where(eq(appointments.id, r.body.id));
+    return { ...(r.body as { id: string; leadId: string }), manageToken: row.manageToken! };
   }
 
   const queued = (appointmentId: string) => database.db.select().from(outboundMessages).where(eq(outboundMessages.appointmentId, appointmentId));
@@ -383,5 +386,92 @@ describe('automations', { skip: !ADMIN_URL && 'set TEST_DATABASE_URL to run the 
     } finally {
       withCloudAi.close();
     }
+  });
+
+  /** The first weekday morning at least `days` away, clinic time. */
+  function weekday(days: number, time = '10:00') {
+    let at = new Date(Date.now() + days * 24 * HOUR);
+    while ([0, 6].includes(new Date(`${utcToZoned(at, 'America/New_York').date}T12:00:00Z`).getUTCDay())) at = new Date(at.getTime() + 24 * HOUR);
+    const { date } = utcToZoned(at, 'America/New_York');
+    return { date, at: zonedToUtc(date, time, 'America/New_York') };
+  }
+  const post = (path: string, form: Record<string, string>) =>
+    fetch(base + path, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form) });
+
+  it('lets a patient move their own visit to a free time', async () => {
+    const db = database.db;
+    const { date, at } = weekday(4);
+    const appt = await book('Mo Vella', 'mo@example.com', at);
+    const other = await book('Olga Other', 'olga@example.com', zonedToUtc(date, '11:00', 'America/New_York'));
+    const patient = client();
+    const page = await patient('GET', `/a/${appt.manageToken}/times`);
+    assert.match(page.text, /Pick another time/);
+    const free = zonedToUtc(date, '14:00', 'America/New_York');
+    assert.ok(page.text.includes(`value="${free.toISOString()}"`), 'a free time is offered');
+    assert.ok(!page.text.includes(`value="${at.toISOString()}"`), 'their current time is not');
+    assert.ok(!page.text.includes(`value="${zonedToUtc(date, '11:00', 'America/New_York').toISOString()}"`), "someone else's time is not");
+
+    // Only times on the page can be taken, whatever the form says.
+    const taken = await post(`/a/${appt.manageToken}/move`, { startsAt: zonedToUtc(date, '11:00', 'America/New_York').toISOString() });
+    assert.equal(taken.status, 303);
+    assert.match(taken.headers.get('location')!, /times\?taken=1$/);
+    const night = await post(`/a/${appt.manageToken}/move`, { startsAt: zonedToUtc(date, '23:00', 'America/New_York').toISOString() });
+    assert.equal(night.status, 303);
+
+    const moved = await post(`/a/${appt.manageToken}/move`, { startsAt: free.toISOString() });
+    assert.equal(moved.status, 200);
+    assert.match(await moved.text(), /Your appointment has moved/);
+    const [row] = await db.select().from(appointments).where(eq(appointments.id, appt.id));
+    assert.equal(row.startsAt.toISOString(), free.toISOString());
+    assert.equal(row.status, 'REQUESTED');
+    const reminders = (await queued(appt.id)).filter((m) => m.kind === 'REMINDER' && m.status === 'PENDING');
+    assert.deepEqual(reminders.map((m) => m.scheduledFor.getTime()).sort(), [free.getTime() - 24 * HOUR, free.getTime() - 2 * HOUR].sort());
+    const alerts = await db.select().from(outboundMessages).where(and(eq(outboundMessages.orgId, orgId), eq(outboundMessages.kind, 'STAFF_ALERT')));
+    assert.ok(alerts.some((a) => a.subject === 'The patient picked another time: Mo Vella'));
+
+    const ics = await patient('GET', `/a/${appt.manageToken}/calendar.ics`);
+    assert.match(ics.text, /BEGIN:VEVENT[\s\S]*SUMMARY:Check-up and cleaning at Reminder Dental/);
+    // Asking to cancel from the page asks once more, and changes nothing by itself.
+    assert.match((await patient('GET', `/a/${appt.manageToken}?cancel=1`)).text, /Cancel this appointment\?/);
+    assert.equal((await db.select().from(appointments).where(eq(appointments.id, other.id)))[0].status, 'CONFIRMED');
+  });
+
+  it('moves a visit from the dashboard: warns about clashes and tells the patient', async () => {
+    const { date, at } = weekday(6, '09:00');
+    const appt = await book('Dana Drag', 'dana@example.com', at);
+    await book('Busy Bea', 'bea@example.com', zonedToUtc(date, '13:00', 'America/New_York'));
+    const times = await owner('GET', `/api/appointments/open-times?date=${date}&exclude=${appt.id}`);
+    assert.ok(times.body.times.includes(at.toISOString()), 'its own time counts as free');
+    assert.ok(!times.body.times.includes(zonedToUtc(date, '13:00', 'America/New_York').toISOString()));
+
+    const clash = await owner('PATCH', `/api/appointments/${appt.id}`, { date, time: '13:00' });
+    assert.equal(clash.status, 409);
+    assert.match(clash.body.error, /Busy Bea is already booked then/);
+    assert.equal((await owner('POST', '/api/appointments', { date, time: '13:00', name: 'Second Chair', service: 'Check-up' })).status, 409);
+    assert.equal((await owner('POST', '/api/appointments', { date, time: '13:00', name: 'Second Chair', service: 'Check-up', allowOverlap: true })).status, 201);
+
+    const moved = await owner('PATCH', `/api/appointments/${appt.id}`, { date, time: '15:00', notify: true });
+    assert.equal(moved.status, 200);
+    assert.equal(moved.body.startsAt, zonedToUtc(date, '15:00', 'America/New_York').toISOString());
+    const mail = (await queued(appt.id)).find((m) => m.kind === 'CONFIRMATION');
+    assert.match(mail!.subject, /^Your appointment has moved to/);
+    assert.ok(mail!.body.includes(`https://app.test/a/${appt.manageToken}`));
+  });
+
+  it('shares the schedule as a calendar feed only while it is switched on', async () => {
+    const anyone = client();
+    assert.equal((await anyone('GET', '/cal/abcdefghijklmnopqrstuvwxyz.ics')).status, 404);
+    assert.equal((await owner('GET', '/api/settings')).body.calendarToken, null);
+    const { calendarToken } = (await owner('POST', '/api/settings/calendar')).body;
+    const feed = await anyone('GET', `/cal/${calendarToken}.ics`);
+    assert.equal(feed.status, 200);
+    assert.match(feed.text, /SUMMARY:Mo V\.: Check-up and cleaning/);
+    assert.ok(!/Vella|mo@example\.com|Pat L\./.test(feed.text), 'no full names, no contact details, no cancelled visits');
+    // A new address replaces the old one, and switching it off closes it.
+    const next = (await owner('POST', '/api/settings/calendar')).body.calendarToken;
+    assert.notEqual(next, calendarToken);
+    assert.equal((await anyone('GET', `/cal/${calendarToken}.ics`)).status, 404);
+    await owner('DELETE', '/api/settings/calendar');
+    assert.equal((await anyone('GET', `/cal/${next}.ics`)).status, 404);
   });
 });

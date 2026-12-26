@@ -6,8 +6,8 @@ import { boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, 
 
 export type Role = 'OWNER' | 'ADMIN' | 'STAFF' | 'VIEWER';
 export type DayKey = 'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat';
-/** Opening intervals per weekday in clinic-local time, e.g. { mon: [["09:00","17:00"]] }. */
-export type WeeklyHours = Record<DayKey, [string, string][]>;
+/** Opening times per weekday, plus clinic-local dates (YYYY-MM-DD) the clinic is closed, such as holidays. */
+export type WeeklyHours = Record<DayKey, [string, string][]> & { closed?: string[] };
 export type LeadStatus = 'NEW' | 'CONTACTED' | 'QUALIFIED' | 'BOOKED' | 'WON' | 'LOST' | 'DO_NOT_CONTACT';
 export type LeadTier = 'HIGH' | 'MEDIUM' | 'LOW';
 export type AppointmentStatus = 'REQUESTED' | 'CONFIRMED' | 'CANCELLED' | 'COMPLETED' | 'NO_SHOW';
@@ -67,6 +67,8 @@ export const organizations = pgTable('organizations', {
   /** Let the cloud model write answers to open questions (only when the server has an Anthropic API key). */
   cloudAiEnabled: boolean('claude_enabled').notNull().default(true),
   automations: jsonb('automations').$type<Partial<AutomationSettings>>().notNull().default({}),
+  /** Secret in the address of the clinic's calendar feed; no feed until someone turns it on. */
+  calendarToken: text('calendar_token').unique(),
   plan: text('plan').notNull().default('trial'),
   planStatus: text('plan_status').notNull().default('trial'),
   isDemo: boolean('is_demo').notNull().default(false),

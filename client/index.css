@@ -1,22 +1,151 @@
 @import "tailwindcss" source(none);
+@import "@fontsource-variable/spline-sans/wght.css";
+@import "@fontsource/spectral/latin-500.css";
+@import "@fontsource/spectral/latin-600.css";
 @source "../client";
 @source "../index.html";
 
+/*
+ * The clinic palette from the website: deep ink, warm paper, clinic teal and
+ * one bronze accent. Tailwind's slate and teal scales are re-pointed at it, so
+ * every component picks it up, and the dark theme below swaps the same names.
+ */
 @theme {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: "Spline Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: "Spectral", Georgia, "Times New Roman", serif;
+
+  --color-white: #fffefb;
+  --color-slate-50: #f6f3ec;
+  --color-slate-100: #efebe1;
+  --color-slate-200: #e2ddd0;
+  --color-slate-300: #cdc6b6;
+  --color-slate-400: #6f7583;
+  --color-slate-500: #5d6472;
+  --color-slate-600: #495263;
+  --color-slate-700: #364153;
+  --color-slate-800: #243040;
+  --color-slate-900: #15202f;
+
+  --color-teal-50: #e7f1ed;
+  --color-teal-100: #d3e6df;
+  --color-teal-200: #b3d2c9;
+  --color-teal-600: #2a7f75;
+  --color-teal-700: #1f6b63;
+  --color-teal-800: #185750;
+  --color-teal-900: #11403b;
+
+  --color-bronze-100: #f3e6d3;
+  --color-bronze-600: #9a6a34;
+  --color-bronze-700: #7f5526;
+
+  /* Fixed in both themes: the sidebar and the night panel. */
+  --color-ink: #15202f;
+  --color-ink-2: #1f2d40;
+  --color-ink-line: #2f3f55;
+  --color-paper: #f4f1ea;
+  --color-paper-dim: #aeb7c4;
+  --color-lamp: #e3b475;
+
+  /* Charts: the whole in the light step, the part that matters in the strong one. */
+  --color-chart-all: #8dbfb2;
+  --color-chart-key: #14756a;
 }
 
 :root {
   color-scheme: light;
 }
 
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-white: #1a222e;
+  --color-slate-50: #11171f;
+  --color-slate-100: #232d3b;
+  --color-slate-200: #2d3848;
+  --color-slate-300: #3f4c5f;
+  --color-slate-400: #97a0ae;
+  --color-slate-500: #a7afbb;
+  --color-slate-600: #bbc2cc;
+  --color-slate-700: #cdd2d9;
+  --color-slate-800: #dfe2e6;
+  --color-slate-900: #f2efe7;
+
+  --color-teal-50: #17312f;
+  --color-teal-100: #1d3f3b;
+  --color-teal-200: #2b5a54;
+  --color-teal-600: #4fb3a4;
+  --color-teal-700: #62c3b3;
+  --color-teal-800: #84d3c5;
+  --color-teal-900: #bfe8e0;
+
+  --color-bronze-100: #3a2d1b;
+  --color-bronze-600: #dbac6c;
+  --color-bronze-700: #e8c48f;
+
+  --color-red-50: #381d1d;
+  --color-red-200: #6d3432;
+  --color-red-600: #f28b82;
+  --color-red-700: #f5a49c;
+  --color-red-800: #f9bdb6;
+  --color-red-900: #fbd3ce;
+  --color-amber-50: #332813;
+  --color-amber-100: #43351a;
+  --color-amber-200: #60491d;
+  --color-amber-600: #e5b04e;
+  --color-amber-700: #ecc375;
+  --color-amber-800: #f2d293;
+  --color-amber-900: #f6dfb2;
+  --color-emerald-50: #142e22;
+  --color-emerald-200: #245540;
+  --color-emerald-600: #58c08f;
+  --color-emerald-700: #7bd0a8;
+  --color-emerald-800: #98dcbc;
+  --color-sky-50: #15293a;
+  --color-sky-200: #274b68;
+  --color-sky-800: #a5d3f2;
+  --color-violet-50: #28223d;
+  --color-violet-200: #4a3f73;
+  --color-violet-800: #cfc3f5;
+
+  --color-ink: #0c1118;
+  --color-ink-2: #18212d;
+  --color-ink-line: #263243;
+
+  --color-chart-all: #2f6a62;
+  --color-chart-key: #62c3b3;
+}
+
 body {
   @apply bg-slate-50 text-slate-900 antialiased;
+}
+
+/* On phones and tablets everything you can press is at least 40px tall. */
+@layer base {
+  @media (width < 64rem) {
+    button:not([role="switch"]),
+    select,
+    summary,
+    input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]) {
+      min-height: 2.5rem;
+    }
+  }
+}
+@utility tap {
+  @media (width < 64rem) {
+    display: inline-flex;
+    min-height: 2.5rem;
+    align-items: center;
+  }
+}
+
+h1,
+.font-serif {
+  letter-spacing: -0.01em;
 }
 
 /* Recessive scrollbars inside panels */
 .scroll-thin {
   scrollbar-width: thin;
+  scrollbar-color: var(--color-slate-300) transparent;
 }
 
 @media (prefers-reduced-motion: reduce) {

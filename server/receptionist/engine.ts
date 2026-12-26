@@ -1916,7 +1916,8 @@ export class Receptionist {
       };
     }
     if (c.u.date && !/\b(now|right now|currently)\b/i.test(c.text)) {
-      const day = describeDay(hours, c.u.date.date);
+      // A holiday or other closed date counts as closed, whatever the weekday's usual hours.
+      const day = hours.closed?.includes(c.u.date.date) ? 'closed' : describeDay(hours, c.u.date.date);
       const closed = day === 'closed';
       const lead = yesNo ? (closed !== asksClosed ? 'No — ' : 'Yes — ') : '';
       return {
@@ -2285,7 +2286,7 @@ export class Receptionist {
     const chat = t.chat;
     let text = reply.text.trim();
     const suggestions = [...(reply.suggestions ?? [])];
-    const ui: ReplyUi = { ...(reply.ui ?? {}) };
+    const ui: ReplyUi = { ...reply.ui };
 
     const first = firstName(chat.contact.name);
     if (t.captured.name && first && !text.includes(first) && !t.safety) text = `Nice to meet you, ${first}! ${text}`;

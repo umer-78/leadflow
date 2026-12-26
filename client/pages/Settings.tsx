@@ -33,7 +33,7 @@ export function SettingsPage(props: PageProps & { tab?: string; onOrgChanged: ()
             href={`#/settings/${t.key}`}
             role="tab"
             aria-selected={tab === t.key}
-            className={cx('whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium', tab === t.key ? 'border-teal-700 text-teal-800' : 'border-transparent text-slate-500 hover:text-slate-800')}
+            className={cx('tap whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium', tab === t.key ? 'border-teal-700 text-teal-800' : 'border-transparent text-slate-500 hover:text-slate-800')}
           >
             {t.label}
           </a>
@@ -45,7 +45,12 @@ export function SettingsPage(props: PageProps & { tab?: string; onOrgChanged: ()
       ) : (
         <>
           {tab === 'clinic' && <ClinicTab s={settings.data} save={save} canEdit={props.can('ADMIN')} />}
-          {tab === 'hours' && <HoursTab s={settings.data} save={save} canEdit={props.can('ADMIN')} />}
+          {tab === 'hours' && (
+            <>
+              <HoursTab s={settings.data} save={save} canEdit={props.can('ADMIN')} />
+              {props.can('ADMIN') && <CalendarFeed s={settings.data} onChanged={(calendarToken) => settings.setData((p) => p && { ...p, calendarToken })} />}
+            </>
+          )}
           {tab === 'assistant' && <AssistantTab s={settings.data} save={save} canEdit={props.can('ADMIN')} />}
           {tab === 'automations' && <AutomationsTab s={settings.data} save={save} canEdit={props.can('ADMIN')} />}
           {tab === 'widget' && <WidgetTab s={settings.data} canRotate={props.can('OWNER')} onRotated={(s) => { settings.setData(() => s); props.onOrgChanged(); }} />}
@@ -132,6 +137,71 @@ function ClinicTab({ s, save, canEdit }: { s: Settings; save: { busy: boolean; s
   );
 }
 
+/** The schedule in the calendar app the team already looks at. */
+function CalendarFeed({ s, onChanged }: { s: Settings; onChanged: (token: string | null) => void }) {
+  const { busy, run } = useAction();
+  const [copied, setCopied] = useState(false);
+  const base = (s.publicUrl ?? location.origin).replace(/\/$/, '');
+  const url = s.calendarToken ? `${base}/cal/${s.calendarToken}.ics` : '';
+  const create = async () => {
+    if (s.calendarToken && !confirm('Make a new address? Calendars that use the old one stop updating.')) return;
+    const r = await run(() => api<{ calendarToken: string }>('/settings/calendar', { method: 'POST' }), s.calendarToken ? 'New address made' : 'Calendar feed is on');
+    if (r) onChanged(r.calendarToken);
+  };
+  return (
+    <Section title="Your calendar app" description="Subscribe once and the visits in LeadFlow show up in Google Calendar, Outlook or Apple Calendar. It's one way: changes are still made here.">
+      {url ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Input readOnly aria-label="Calendar address" value={url} onFocus={(e) => e.target.select()} className="min-w-[220px] flex-1 font-mono text-xs" />
+            <Button
+              onClick={() =>
+                void navigator.clipboard.writeText(url).then(() => {
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 2000);
+                })
+              }
+            >
+              {copied ? <Check size={16} /> : <Copy size={16} />} {copied ? 'Copied' : 'Copy'}
+            </Button>
+          </div>
+          <ul className="space-y-1 text-sm text-slate-600">
+            <li>
+              <b className="font-medium text-slate-800">Google Calendar:</b> Other calendars, then From URL
+            </li>
+            <li>
+              <b className="font-medium text-slate-800">Outlook:</b> Add calendar, then Subscribe from web
+            </li>
+            <li>
+              <b className="font-medium text-slate-800">Apple Calendar:</b> File, then New Calendar Subscription
+            </li>
+          </ul>
+          <p className="text-sm text-slate-500">Anyone with this address can see the schedule, so share it only with your team. Patients appear as “Maria L.”, without contact details.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" loading={busy} onClick={() => void create()}>
+              <KeyRound size={14} /> New address
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              disabled={busy}
+              onClick={async () => {
+                if (await run(() => api('/settings/calendar', { method: 'DELETE' }), 'Calendar feed is off')) onChanged(null);
+              }}
+            >
+              Turn off
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <Button variant="primary" loading={busy} onClick={() => void create()}>
+          Make a calendar address
+        </Button>
+      )}
+    </Section>
+  );
+}
+
 const DAYS: { key: DayKey; label: string }[] = [
   { key: 'mon', label: 'Monday' },
   { key: 'tue', label: 'Tuesday' },
@@ -142,12 +212,31 @@ const DAYS: { key: DayKey; label: string }[] = [
   { key: 'sun', label: 'Sunday' },
 ];
 
+/** "Fri, Dec 25, 2026" for a clinic-local date. */
+function closedDayLabel(date: string): string {
+  return new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+}
+
 function HoursTab({ s, save, canEdit }: { s: Settings; save: { busy: boolean; save: Saver }; canEdit: boolean }) {
   const [hours, setHours] = useState<WeeklyHours>(s.hours);
   const [booking, setBooking] = useState({ slotMinutes: s.slotMinutes, minNoticeHours: s.minNoticeHours });
   const dirty = JSON.stringify(hours) !== JSON.stringify(s.hours) || booking.slotMinutes !== s.slotMinutes || booking.minNoticeHours !== s.minNoticeHours;
   const invalid = DAYS.some((d) => hours[d.key].some(([a, b]) => !a || !b || a >= b));
   const setDay = (day: DayKey, value: [string, string][]) => setHours((h) => ({ ...h, [day]: value }));
+  const [newClosed, setNewClosed] = useState('');
+  const closed = hours.closed ?? [];
+  const addClosed = () => {
+    if (!newClosed || closed.includes(newClosed)) return;
+    setHours((h) => ({ ...h, closed: [...closed, newClosed].sort() }));
+    setNewClosed('');
+  };
+  const removeClosed = (date: string) =>
+    setHours((h) => {
+      const rest = closed.filter((d) => d !== date);
+      const next: WeeklyHours = { ...h, closed: rest };
+      if (!rest.length) delete next.closed;
+      return next;
+    });
 
   return (
     <>
@@ -164,9 +253,9 @@ function HoursTab({ s, save, canEdit }: { s: Settings; save: { busy: boolean; sa
                   <div className="flex flex-wrap items-center gap-2">
                     {intervals.map(([a, b], i) => (
                       <span key={i} className="flex items-center gap-1.5">
-                        <Input aria-label={`${d.label} opens`} type="time" value={a} className="w-28" onChange={(e) => setDay(d.key, intervals.map((x, j) => (j === i ? [e.target.value, x[1]] : x)))} />
+                        <Input aria-label={`${d.label} opens`} type="time" value={a} className="w-[7.5rem]" onChange={(e) => setDay(d.key, intervals.map((x, j) => (j === i ? [e.target.value, x[1]] : x)))} />
                         <span className="text-slate-400">–</span>
-                        <Input aria-label={`${d.label} closes`} type="time" value={b} className="w-28" onChange={(e) => setDay(d.key, intervals.map((x, j) => (j === i ? [x[0], e.target.value] : x)))} />
+                        <Input aria-label={`${d.label} closes`} type="time" value={b} className="w-[7.5rem]" onChange={(e) => setDay(d.key, intervals.map((x, j) => (j === i ? [x[0], e.target.value] : x)))} />
                         {intervals.length > 1 && (
                           <button type="button" className="text-xs text-slate-500 hover:text-red-700" onClick={() => setDay(d.key, intervals.filter((_, j) => j !== i))}>
                             Remove
@@ -175,7 +264,7 @@ function HoursTab({ s, save, canEdit }: { s: Settings; save: { busy: boolean; sa
                       </span>
                     ))}
                     {intervals.length < 2 && canEdit && (
-                      <button type="button" className="text-xs font-medium text-teal-700 hover:underline" onClick={() => setDay(d.key, [...intervals, ['14:00', '18:00']])}>
+                      <button type="button" className="text-xs font-medium text-teal-700 tap hover:underline" onClick={() => setDay(d.key, [...intervals, ['14:00', '18:00']])}>
                         Add a second shift
                       </button>
                     )}
@@ -186,6 +275,34 @@ function HoursTab({ s, save, canEdit }: { s: Settings; save: { busy: boolean; sa
               </div>
             );
           })}
+        </fieldset>
+      </Section>
+      <Section title="Closed days" description="Holidays and other days off. The assistant offers no times on these days and tells visitors you're closed.">
+        <fieldset disabled={!canEdit} className="space-y-3">
+          {closed.length ? (
+            <ul className="flex flex-wrap gap-2">
+              {closed.map((date) => (
+                <li key={date} className="flex items-center gap-2 rounded-md bg-slate-100 px-2.5 py-1 text-sm text-slate-700">
+                  {closedDayLabel(date)}
+                  {canEdit && (
+                    <button type="button" aria-label={`Remove ${closedDayLabel(date)}`} className="text-slate-500 hover:text-red-700" onClick={() => removeClosed(date)}>
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-slate-500">No closed days set.</p>
+          )}
+          {canEdit && (
+            <div className="flex items-center gap-2">
+              <Input aria-label="Closed day" type="date" value={newClosed} className="w-44" onChange={(e) => setNewClosed(e.target.value)} />
+              <Button disabled={!newClosed || closed.includes(newClosed)} onClick={addClosed}>
+                <Plus size={16} /> Add closed day
+              </Button>
+            </div>
+          )}
         </fieldset>
       </Section>
       <Section
@@ -408,7 +525,7 @@ function WidgetTab({ s, canRotate, onRotated }: { s: Settings; canRotate: boolea
         </Section>
         <Section title="Direct chat link" description="Use it in emails, social profiles, Google Business Profile or a QR code at the front desk.">
           <CopyField value={link} label="Chat link" />
-          <a href={link} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-teal-700 hover:underline">
+          <a href={link} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-teal-700 tap hover:underline">
             Open the chat <ExternalLink size={14} />
           </a>
         </Section>

@@ -114,6 +114,23 @@ export function renderConfirmation(org: Organization, lead: Lead, service: strin
   };
 }
 
+/** The clinic moved the visit: the new time, the old one, and the link to change it again. */
+export function renderMoved(c: PatientEmailContext & { service: string; label: string; previous: string; manageUrl?: string }): RenderedEmail {
+  const phone = c.org.phone ? formatPhone(c.org.phone) : undefined;
+  return {
+    subject: `Your appointment has moved to ${c.label}`,
+    text: [
+      `Hi ${first(c.lead.name)},`,
+      `Your ${visitFor(c.service)} at ${c.org.name} is now on ${c.label}. It was booked for ${c.previous}.`,
+      c.org.address ? `Where: ${c.org.address}` : '',
+      c.manageUrl ? `Doesn't suit you? Pick another time or cancel here: ${c.manageUrl}` : `If this doesn't suit you${phone ? `, call us on ${phone} or` : ','} reply to this email.`,
+      ...signOff(c),
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
+  };
+}
+
 // ---------------------------------------------------------------- reminders and follow-ups (see automations.ts)
 
 export interface PatientEmailContext {
@@ -253,7 +270,7 @@ export function renderDigest(d: DigestInput): RenderedEmail {
 
 export interface AlertInput {
   org: Organization;
-  kind: 'NEW_LEAD' | 'APPOINTMENT' | 'ER' | 'URGENT' | 'HANDOFF' | 'CANCELLED';
+  kind: 'NEW_LEAD' | 'APPOINTMENT' | 'ER' | 'URGENT' | 'HANDOFF' | 'CANCELLED' | 'MOVED';
   lead?: Lead | null;
   reason?: string;
   detail?: string;
@@ -271,6 +288,7 @@ export function renderStaffAlert(a: AlertInput): RenderedEmail {
     URGENT: `Urgent: ${a.reason ?? 'dental problem'} — ${who}`,
     HANDOFF: `Callback requested: ${who}`,
     CANCELLED: `Appointment cancelled by the patient: ${who}${a.detail ? ` — ${a.detail}` : ''}`,
+    MOVED: `The patient picked another time: ${who}`,
   }[a.kind];
   const lines: string[] = [];
   if (a.kind === 'ER') {

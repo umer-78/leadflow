@@ -22,7 +22,7 @@ export const PLANS: Record<PlanId, PlanConfig> = {
     monthlyFee: 500,
     setupFee: 500,
     description: '24/7 website assistant with lead capture and instant alerts.',
-    features: ['Website chat assistant', 'Knowledge base', 'Lead capture & scoring', 'Email alerts for new leads', 'Single location'],
+    features: ['Website chat assistant', 'Knowledge base', 'Lead capture & scoring', 'Email alerts for new leads', 'Lead dashboard'],
   },
   growth: {
     id: 'growth',
@@ -37,7 +37,7 @@ export const PLANS: Record<PlanId, PlanConfig> = {
     name: 'Pro',
     monthlyFee: 2000,
     setupFee: 2000,
-    description: 'For busy and multi-location practices.',
+    description: 'For busy practices that want it set up and reviewed for them.',
     features: ['Everything in Growth', 'Priority support', 'Custom knowledge base build-out', 'Monthly conversation review'],
   },
 };

@@ -50,7 +50,7 @@ let conversationId = store.get('conversation') ?? undefined;
 async function request<T>(path: string, init?: RequestInit, valid?: (data: unknown) => boolean): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`/api/public${path}`, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) } });
+    res = await fetch(`/api/public${path}`, { ...init, headers: { 'Content-Type': 'application/json', ...init?.headers } });
   } catch {
     throw new Error(navigator.onLine === false ? 'You seem to be offline. Check your connection and try again.' : 'Could not reach the assistant. Please try again in a moment.');
   }

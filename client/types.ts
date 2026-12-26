@@ -7,7 +7,8 @@ export type AppointmentStatus = 'REQUESTED' | 'CONFIRMED' | 'CANCELLED' | 'COMPL
 export type OutboundStatus = 'PENDING' | 'SENDING' | 'SENT' | 'LOGGED' | 'SKIPPED' | 'FAILED';
 export type Category = 'PROCEDURE' | 'CONDITION' | 'EMERGENCY' | 'AFTERCARE' | 'FAQ' | 'POLICY';
 export type DayKey = 'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat';
-export type WeeklyHours = Record<DayKey, [string, string][]>;
+/** Opening times per weekday, plus clinic-local dates (YYYY-MM-DD) the clinic is closed, such as holidays. */
+export type WeeklyHours = Record<DayKey, [string, string][]> & { closed?: string[] };
 
 export interface Me {
   user: { id: string; email: string; name: string; role: Role };
@@ -163,6 +164,8 @@ export interface Settings {
   isDemo: boolean;
   emailLive?: boolean;
   publicUrl?: string | null;
+  /** Secret part of the calendar feed's address; null while the feed is off (admins only). */
+  calendarToken?: string | null;
 }
 
 export interface TeamMember {
@@ -181,11 +184,18 @@ export interface Overview {
     leads: number;
     highIntent: number;
     appointmentsRequested: number;
+    booked: number;
     bookingRate: number;
     pipelineValue: number;
     followupsSent: number;
     answerRate: number;
   };
+  /** The same length of time just before this period. */
+  previous: { conversations: number; leads: number; highIntent: number; appointmentsRequested: number; pipelineValue: number };
+  /** What came in while the clinic was closed. */
+  afterHours: { conversations: number; leads: number; value: number };
+  openNow: boolean;
+  today: Appointment[];
   series: { day: string; conversations: number; leads: number }[];
   attention: {
     id: string;
@@ -199,6 +209,19 @@ export interface Overview {
   recentLeads: Lead[];
   upcoming: Appointment[];
   unanswered: { conversationId: string; question: string; createdAt: string }[];
+}
+
+export interface BoardColumn {
+  status: LeadStatus;
+  total: number;
+  value: number;
+  items: Lead[];
+}
+
+export interface SearchResults {
+  leads: Pick<Lead, 'id' | 'name' | 'email' | 'phone' | 'serviceInterest' | 'status'>[];
+  conversations: { id: string; leadName: string | null; createdAt: string; text: string }[];
+  articles: { id: string; title: string; category: Category }[];
 }
 
 export interface Plan {

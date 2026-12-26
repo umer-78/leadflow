@@ -89,11 +89,11 @@ function Columns({ values, labels, caption }: { values: number[]; labels: string
       <div className="flex h-32 items-end gap-[3px]" aria-hidden="true">
         {values.map((v, i) => (
           <div key={i} className="group relative flex h-full flex-1 items-end" title={`${labels[i]}: ${v}`}>
-            <div className={cx('w-full rounded-t-[3px]', v ? 'bg-[#2a78d6]' : 'bg-slate-100')} style={{ height: `${v ? Math.max(4, (v / max) * 100) : 2}%` }} />
+            <div className={cx('w-full rounded-t-[3px]', v ? 'bg-chart-key' : 'bg-slate-100')} style={{ height: `${v ? Math.max(4, (v / max) * 100) : 2}%` }} />
           </div>
         ))}
       </div>
-      <div className="mt-1 flex justify-between text-[11px] text-slate-500" aria-hidden="true">
+      <div className="mt-1 flex justify-between text-xs text-slate-500" aria-hidden="true">
         <span>{labels[0]}</span>
         {values[peak] > 0 && <span>Busiest: {labels[peak]}</span>}
         <span>{labels[labels.length - 1]}</span>
@@ -207,12 +207,12 @@ function Quality({ a }: { a: Activity }) {
                   <p className="text-sm text-slate-900">“{g.question}”</p>
                   <p className="text-xs text-slate-500">
                     {g.count > 1 ? `Asked ${g.count} times · ` : ''}last {timeAgo(g.lastAsked)} ·{' '}
-                    <a className="hover:underline" href={`#/conversations/${g.conversationId}`}>
+                    <a className="tap hover:underline" href={`#/conversations/${g.conversationId}`}>
                       see the chat
                     </a>
                   </p>
                 </div>
-                <a href={`#/knowledge?new=${encodeURIComponent(g.question)}`} className="flex-none text-xs font-medium text-teal-700 hover:underline">
+                <a href={`#/knowledge?new=${encodeURIComponent(g.question)}`} className="flex-none text-xs font-medium text-teal-700 tap hover:underline">
                   Teach an answer
                 </a>
               </li>
@@ -237,10 +237,10 @@ function Quality({ a }: { a: Activity }) {
                   <span className="text-slate-500">Patient:</span> “{c.reply}” · <span className="text-xs text-slate-500">{timeAgo(c.at)}</span>
                 </p>
                 <div className="flex gap-3 text-xs font-medium">
-                  <a className="text-teal-700 hover:underline" href={`#/knowledge?new=${encodeURIComponent(c.question)}`}>
+                  <a className="text-teal-700 tap hover:underline" href={`#/knowledge?new=${encodeURIComponent(c.question)}`}>
                     Teach the right answer
                   </a>
-                  <a className="text-slate-600 hover:underline" href={`#/conversations/${c.conversationId}`}>
+                  <a className="text-slate-600 tap hover:underline" href={`#/conversations/${c.conversationId}`}>
                     Open the chat
                   </a>
                 </div>
@@ -300,7 +300,7 @@ function Checks({ can }: { can: PageProps['can'] }) {
                   <p className="text-slate-600">{c.detail}</p>
                 </div>
                 {c.fix && (
-                  <a href={c.fix.href} className="flex-none text-xs font-medium text-teal-700 hover:underline">
+                  <a href={c.fix.href} className="flex-none text-xs font-medium text-teal-700 tap hover:underline">
                     {c.fix.label}
                   </a>
                 )}
@@ -413,7 +413,7 @@ function UpdatesTab({ can }: { can: PageProps['can'] }) {
                   <span className="text-slate-800">{e.title}</span>
                   <span className="flex flex-none items-center gap-3">
                     {e.changed ? <Badge tone="amber">Newer version available</Badge> : <Badge tone="gray">Your wording</Badge>}
-                    <a className="text-xs font-medium text-teal-700 hover:underline" href={`#/knowledge?edit=${e.id}`}>
+                    <a className="text-xs font-medium text-teal-700 tap hover:underline" href={`#/knowledge?edit=${e.id}`}>
                       Open
                     </a>
                   </span>
@@ -430,7 +430,7 @@ function UpdatesTab({ can }: { can: PageProps['can'] }) {
           <Globe size={18} className="flex-none text-slate-400" aria-hidden="true" />
           <div>
             <p className="text-slate-600">Changed prices or policies on your website? Scan it again and review what's different before anything is changed.</p>
-            <a href="#/knowledge?import=1" className="mt-1 inline-block text-xs font-medium text-teal-700 hover:underline">
+            <a href="#/knowledge?import=1" className="mt-1 inline-block text-xs font-medium text-teal-700 tap hover:underline">
               Check your website for changes
             </a>
           </div>
@@ -467,7 +467,7 @@ export function AiCenterPage(props: PageProps & { tab?: string }) {
             href={`#/ai/${t.key}`}
             role="tab"
             aria-selected={tab === t.key}
-            className={cx('whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium', tab === t.key ? 'border-teal-700 text-teal-800' : 'border-transparent text-slate-500 hover:text-slate-800')}
+            className={cx('tap whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium', tab === t.key ? 'border-teal-700 text-teal-800' : 'border-transparent text-slate-500 hover:text-slate-800')}
           >
             {t.label}
           </a>

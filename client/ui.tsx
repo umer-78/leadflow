@@ -1,4 +1,5 @@
 import { X } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   createContext,
   useCallback,
@@ -40,7 +41,7 @@ export function Button({
       {...rest}
       disabled={rest.disabled || loading}
       className={cx(
-        'inline-flex items-center justify-center gap-1.5 rounded-lg font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50',
+        'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50',
         size === 'sm' ? 'px-2.5 py-1.5 text-xs' : 'px-3.5 py-2 text-sm',
         VARIANTS[variant],
         className
@@ -87,8 +88,8 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}
+        <h1 className="font-serif text-[28px] font-semibold leading-tight text-slate-900">{title}</h1>
+        {subtitle && <p className="mt-1 max-w-2xl text-sm text-slate-500">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
     </div>
@@ -97,7 +98,7 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 
 export function Card({ title, actions, children, className, padded = true }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; padded?: boolean }) {
   return (
-    <section className={cx('rounded-xl border border-slate-200 bg-white', className)}>
+    <section className={cx('min-w-0 rounded-xl border border-slate-200 bg-white', className)}>
       {(title || actions) && (
         <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
           <h2 className="text-sm font-semibold text-slate-800">{title}</h2>
@@ -106,6 +107,28 @@ export function Card({ title, actions, children, className, padded = true }: { t
       )}
       <div className={padded ? 'p-4' : ''}>{children}</div>
     </section>
+  );
+}
+
+/** A short set of views to switch between. */
+export function Segmented<T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: { value: T; label: ReactNode }[]; onChange: (v: T) => void }) {
+  return (
+    <div role="group" aria-label={label} className="inline-flex rounded-lg bg-slate-100 p-1 text-sm">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          aria-pressed={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={cx(
+            'inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-teal-700',
+            value === o.value ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -144,7 +167,7 @@ const TIER_TONE: Record<Tier, Tone> = { HIGH: 'red', MEDIUM: 'amber', LOW: 'gray
 export const TierBadge = ({ tier, score }: { tier: Tier; score?: number }) => (
   <Badge tone={TIER_TONE[tier]}>
     {tier === 'HIGH' ? 'High' : tier === 'MEDIUM' ? 'Medium' : 'Low'}
-    {score !== undefined && <span className="tabular-nums opacity-80">· {score}</span>}
+    {score !== undefined && <span className="tabular-nums">· {score}</span>}
   </Badge>
 );
 
@@ -222,64 +245,126 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cx(
-        'relative inline-flex h-5 w-9 flex-none items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:opacity-50',
-        checked ? 'bg-teal-700' : 'bg-slate-300'
+        // The pill is 20px tall; on a phone the part you can press around it is 40px.
+        'group inline-flex flex-none items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:opacity-50 max-lg:h-10'
       )}
     >
-      <span className={cx('inline-block h-4 w-4 rounded-full bg-white shadow transition-transform', checked ? 'translate-x-4' : 'translate-x-0.5')} />
+      <span className={cx('inline-flex h-5 w-9 items-center rounded-full transition-colors', checked ? 'bg-teal-700' : 'bg-slate-300')}>
+        <span className={cx('inline-block h-4 w-4 rounded-full bg-white shadow transition-transform', checked ? 'translate-x-4' : 'translate-x-0.5')} />
+      </span>
     </button>
   );
 }
 
 // ---------------------------------------------------------------- overlays
-function useEscape(onClose: () => void, active: boolean) {
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+/** Open dialogs, newest last: Escape and Tab belong to the one on top. */
+const stack: symbol[] = [];
+
+/** What every dialog needs: Escape closes it, Tab stays inside, the page behind doesn't scroll, and focus returns where it was. */
+export function useDialog(onClose: () => void, active: boolean, first = FOCUSABLE) {
+  const ref = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
     if (!active) return;
-    const on = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const me = Symbol('dialog');
+    stack.push(me);
+    const before = document.activeElement as HTMLElement | null;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    (ref.current?.querySelector<HTMLElement>(first) ?? ref.current)?.focus({ preventScroll: true });
+    const on = (e: KeyboardEvent) => {
+      if (stack[stack.length - 1] !== me) return;
+      if (e.key === 'Escape') return close.current();
+      if (e.key !== 'Tab' || !ref.current) return;
+      const items = [...ref.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null);
+      if (!items.length) return;
+      const edge = e.shiftKey ? items[0] : items[items.length - 1];
+      if (document.activeElement === edge || !ref.current.contains(document.activeElement)) {
+        e.preventDefault();
+        (e.shiftKey ? items[items.length - 1] : items[0]).focus();
+      }
+    };
     window.addEventListener('keydown', on);
-    return () => window.removeEventListener('keydown', on);
-  }, [onClose, active]);
+    return () => {
+      window.removeEventListener('keydown', on);
+      stack.splice(stack.indexOf(me), 1);
+      document.body.style.overflow = overflow;
+      before?.focus?.({ preventScroll: true });
+    };
+  }, [active, first]);
+  return ref;
 }
 
+const SPRING = { type: 'spring', stiffness: 420, damping: 38 } as const;
+
 export function Modal({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
-  useEscape(onClose, open);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (open) ref.current?.querySelector<HTMLElement>('input, textarea, select, button')?.focus();
-  }, [open]);
-  if (!open) return null;
+  const ref = useDialog(onClose, open, 'input, textarea, select, button:not([aria-label="Close"])');
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className={cx('flex max-h-[92vh] w-full flex-col rounded-t-2xl bg-white shadow-xl sm:rounded-2xl', wide ? 'sm:max-w-2xl' : 'sm:max-w-lg')}>
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-          <h2 className="text-base font-semibold text-slate-900">{title}</h2>
-          <button type="button" onClick={onClose} className="rounded-md p-1 text-slate-500 hover:bg-slate-100" aria-label="Close">
-            <X size={18} />
-          </button>
-        </div>
-        <div className="scroll-thin overflow-y-auto px-5 py-4">{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-3">{footer}</div>}
-      </div>
-    </div>
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.15 }}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-4"
+          onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+        >
+          <motion.div
+            ref={ref}
+            initial={{ y: 28, opacity: 0.6 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 16, opacity: 0 }}
+            transition={SPRING}
+            role="dialog"
+            aria-modal="true"
+            aria-label={title}
+            tabIndex={-1}
+            className={cx('flex max-h-[92dvh] w-full flex-col rounded-t-2xl bg-white shadow-xl outline-none sm:rounded-2xl', wide ? 'sm:max-w-2xl' : 'sm:max-w-lg')}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+              <h2 className="font-serif text-lg font-semibold text-slate-900">{title}</h2>
+              <button type="button" onClick={onClose} className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100" aria-label="Close">
+                <X size={18} />
+              </button>
+            </div>
+            <div className="scroll-thin overflow-y-auto px-5 py-4">{children}</div>
+            {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 px-5 py-3">{footer}</div>}
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
-export function Drawer({ open, onClose, title, children, actions }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; actions?: ReactNode }) {
-  useEscape(onClose, open);
+export function Drawer({ open, onClose, title, label = 'Details', children, actions }: { open: boolean; onClose: () => void; title: ReactNode; label?: string; children: ReactNode; actions?: ReactNode }) {
+  const ref = useDialog(onClose, open);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-slate-900/30" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <aside role="dialog" aria-modal="true" className="flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl">
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="fixed inset-0 z-40 flex justify-end bg-black/40" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <motion.div
+        ref={ref}
+        initial={{ x: 48, opacity: 0.4 }}
+        animate={{ x: 0, opacity: 1 }}
+        transition={SPRING}
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        tabIndex={-1}
+        className="flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl outline-none"
+      >
         <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
           <div className="min-w-0 flex-1">{title}</div>
           {actions}
-          <button type="button" onClick={onClose} className="rounded-md p-1 text-slate-500 hover:bg-slate-100" aria-label="Close">
+          <button type="button" onClick={onClose} className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100" aria-label="Close">
             <X size={20} />
           </button>
         </div>
         <div className="scroll-thin flex-1 overflow-y-auto px-5 py-5">{children}</div>
-      </aside>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }
 
@@ -288,26 +373,54 @@ interface Toast {
   id: number;
   text: string;
   tone: 'ok' | 'error';
+  action?: ToastAction;
 }
-const ToastContext = createContext<(text: string, tone?: 'ok' | 'error') => void>(() => {});
+/** One thing to do about it, such as taking a move back. */
+export interface ToastAction {
+  label: string;
+  run: () => void;
+}
+const ToastContext = createContext<(text: string, tone?: 'ok' | 'error', action?: ToastAction) => void>(() => {});
 export const useToast = () => useContext(ToastContext);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const push = useCallback((text: string, tone: 'ok' | 'error' = 'ok') => {
+  const push = useCallback((text: string, tone: 'ok' | 'error' = 'ok', action?: ToastAction) => {
     const id = Date.now() + Math.random();
-    setToasts((t) => [...t, { id, text, tone }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), tone === 'error' ? 6000 : 3000);
+    setToasts((t) => [...t.slice(-2), { id, text, tone, action }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), action ? 7000 : tone === 'error' ? 6000 : 3000);
   }, []);
+  const dismiss = (id: number) => setToasts((t) => t.filter((x) => x.id !== id));
   return (
     <ToastContext.Provider value={push}>
       {children}
-      <div className="pointer-events-none fixed bottom-4 right-4 z-[60] flex flex-col gap-2" aria-live="polite">
-        {toasts.map((t) => (
-          <div key={t.id} className={cx('pointer-events-auto rounded-lg px-4 py-2.5 text-sm shadow-lg', t.tone === 'error' ? 'bg-red-700 text-white' : 'bg-slate-900 text-white')}>
-            {t.text}
-          </div>
-        ))}
+      <div className="pointer-events-none fixed inset-x-4 bottom-20 z-[60] flex flex-col items-center gap-2 sm:left-auto sm:items-end lg:bottom-4" aria-live="polite">
+        <AnimatePresence>
+          {toasts.map((t) => (
+            <motion.div
+              key={t.id}
+              layout
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, transition: { duration: 0.12 } }}
+              className={cx('pointer-events-auto flex items-center gap-4 rounded-lg px-4 py-2.5 text-sm shadow-lg', t.tone === 'error' ? 'bg-red-700 text-white' : 'bg-slate-900 text-white')}
+            >
+              {t.text}
+              {t.action && (
+                <button
+                  type="button"
+                  className="font-semibold underline underline-offset-2"
+                  onClick={() => {
+                    t.action!.run();
+                    dismiss(t.id);
+                  }}
+                >
+                  {t.action.label}
+                </button>
+              )}
+            </motion.div>
+          ))}
+        </AnimatePresence>
       </div>
     </ToastContext.Provider>
   );

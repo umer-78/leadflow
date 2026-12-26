@@ -58,7 +58,7 @@ export function isPublicAddress(address: string): boolean {
   }
   if (net.isIPv6(ip)) {
     if (ip === '::' || ip === '::1') return false;
-    if (/^f[cd]/.test(ip) || /^fe[89ab]/.test(ip) || /^ff/.test(ip)) return false; // unique local, link-local, multicast
+    if (/^f[cd]/.test(ip) || /^fe[89ab]/.test(ip) || ip.startsWith('ff')) return false; // unique local, link-local, multicast
     if (ip.startsWith('::ffff:') || ip.startsWith('64:ff9b:') || ip.startsWith('2001:db8') || ip.startsWith('100::')) return false;
     // 6to4 (2002::/16) and Teredo (2001:0::/32) carry an IPv4 address inside, which may be a private one
     if (ip.startsWith('2002:') || /^2001:0{0,4}:/.test(ip)) return false;
@@ -873,7 +873,7 @@ function time24(value: unknown): string | undefined {
 
 /** Opening hours from schema.org data: openingHoursSpecification or "Mo-Fr 08:00-17:00" strings. */
 export function hoursFromStructuredData(node: Record<string, unknown>): WeeklyHours | undefined {
-  const hours = Object.fromEntries(DAY_KEYS.map((d) => [d, [] as [string, string][]])) as WeeklyHours;
+  const hours: WeeklyHours = Object.fromEntries(DAY_KEYS.map((d) => [d, [] as [string, string][]])) as Record<DayKey, [string, string][]>;
   let any = false;
   const add = (day: DayKey | undefined, open?: string, close?: string) => {
     if (!day || !open || !close || open >= close || hours[day].length >= 3) return;

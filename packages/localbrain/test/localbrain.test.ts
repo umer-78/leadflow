@@ -20,6 +20,7 @@ import {
   followUpSubject,
   sentences,
   splitQuestions,
+  isQuestionLike,
   editDistance,
   extractDate,
   extractEmails,
@@ -279,6 +280,20 @@ describe('dialogue', () => {
     assert.deepEqual(splitQuestions('Do you take Aetna? Also, are you open Saturdays?'), ['Do you take Aetna?', 'are you open Saturdays?']);
     assert.deepEqual(splitQuestions("I'm Maria. How much are veneers?"), ["I'm Maria. How much are veneers?"]);
     assert.deepEqual(splitQuestions("what's the difference between veneers and bonding"), ["what's the difference between veneers and bonding"]);
+  });
+
+  it('lets a greeting in front of several questions still split them', () => {
+    assert.deepEqual(splitQuestions('hi, do you take delta dental insurance and are you open saturday?'), [
+      'do you take delta dental insurance',
+      'are you open saturday?',
+    ]);
+    assert.deepEqual(splitQuestions('Hello! How much are veneers and do you offer payment plans?'), [
+      'How much are veneers',
+      'do you offer payment plans?',
+    ]);
+    assert.deepEqual(splitQuestions('Good morning, can I book a cleaning?'), ['Good morning, can I book a cleaning?']);
+    assert.deepEqual(splitQuestions('hiii i need my teeth cleaned asap'), ['hiii i need my teeth cleaned asap']);
+    assert.equal(isQuestionLike('hi i need my teeth cleaned asap'), false);
   });
 
   it('finds the new subject of an elliptical follow-up', () => {

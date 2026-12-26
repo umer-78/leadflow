@@ -384,7 +384,7 @@ function TestAssistant() {
           <div key={i} className={cx('flex flex-col', t.role === 'you' ? 'items-end' : 'items-start')}>
             <div className={cx('max-w-[90%] whitespace-pre-wrap rounded-xl px-3 py-2 text-sm', t.role === 'you' ? 'bg-teal-700 text-white' : 'bg-slate-100 text-slate-800')}>{t.text}</div>
             {t.meta && (
-              <p className="mt-1 text-[11px] text-slate-500">
+              <p className="mt-1 text-xs text-slate-500">
                 {t.meta.intent ? `${t.meta.intent.replace(/_/g, ' ')} (${Math.round((t.meta.confidence ?? 0) * 100)}%) · ` : ''}
                 {t.meta.skill?.replace(/_/g, ' ')}
                 {t.meta.sources?.length ? ` · from: ${t.meta.sources.map((s) => s.title).join(', ')}` : ''}

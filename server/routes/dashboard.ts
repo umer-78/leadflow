@@ -3,13 +3,14 @@
  * Every query is scoped to the signed-in user's organization.
  */
 import { Router } from 'express';
-import { and, asc, count, desc, eq, gte, ilike, inArray, lte, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, ilike, inArray, lt, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import { requireAuth, requireRole } from '../auth.ts';
 import type { AppDeps } from '../app.ts';
 import {
   activity,
   appointments,
   conversations,
+  knowledgeArticles,
   leads,
   messages,
   outboundMessages,
@@ -20,7 +21,8 @@ import {
 import { HttpError, body, bool, email, nullableStr, oneOf, route, str, uuidParam } from '../http.ts';
 import { logActivity, newUnsubscribeToken, setLeadStatus } from '../leads.ts';
 import { newManageToken, onAppointmentChange, scheduleReminders } from '../automations.ts';
-import { zonedToUtc } from '../scheduling.ts';
+import { formatSlot, isOpenAt, openTimes, utcToZoned, zonedToUtc } from '../scheduling.ts';
+import { renderMoved } from '../emails.ts';
 
 const LEAD_STATUSES: LeadStatus[] = ['NEW', 'CONTACTED', 'QUALIFIED', 'BOOKED', 'WON', 'LOST', 'DO_NOT_CONTACT'];
 const TIERS: LeadTier[] = ['HIGH', 'MEDIUM', 'LOW'];
@@ -30,6 +32,22 @@ const page = (q: Record<string, unknown>) => ({
   limit: Math.min(100, Math.max(1, Number(q.limit) || 25)),
   offset: Math.max(0, Number(q.offset) || 0),
 });
+
+/** The stages a lead moves through on the board, left to right. */
+const BOARD: LeadStatus[] = ['NEW', 'CONTACTED', 'QUALIFIED', 'BOOKED', 'WON', 'LOST'];
+const BOARD_COLUMN = 30;
+const LOCAL_DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const LOCAL_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** A visit as the dashboard sees it. The patient's own link stays on the server. */
+const visit = <T extends { manageToken: string | null }>({ manageToken: _secret, ...rest }: T) => rest;
+
+/** The part of a message around the words that were searched for. */
+function excerpt(text: string, q: string, size = 110): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  const at = Math.max(0, flat.toLowerCase().indexOf(q.toLowerCase()) - 30);
+  return `${at ? '…' : ''}${flat.slice(at, at + size)}${flat.length > at + size ? '…' : ''}`;
+}
 
 const parseDate = (v: unknown, name: string): Date | undefined => {
   if (v === undefined || v === '') return undefined;
@@ -43,6 +61,33 @@ export function dashboardRoutes(deps: AppDeps): Router {
   const r = Router();
   r.use(requireAuth(db));
 
+  /** An exact instant, or a clinic-local date and time (what the dashboard sends). */
+  function startFrom(b: Record<string, unknown>, tz: string): Date | undefined {
+    const date = str(b, 'date', { max: 10 });
+    const time = str(b, 'time', { max: 5 });
+    return parseDate(b.startsAt, 'startsAt') ?? (date && LOCAL_DATE.test(date) && time && LOCAL_TIME.test(time) ? zonedToUtc(date, time, tz) : undefined);
+  }
+
+  /** Other visits that overlap this time (cancelled ones and no-shows free it up). */
+  async function clashes(orgId: string, start: Date, end: Date, exclude?: string) {
+    return db
+      .select({ startsAt: appointments.startsAt, endsAt: appointments.endsAt, service: appointments.service, leadName: leads.name })
+      .from(appointments)
+      .leftJoin(leads, eq(leads.id, appointments.leadId))
+      .where(
+        and(
+          eq(appointments.orgId, orgId),
+          inArray(appointments.status, ['REQUESTED', 'CONFIRMED']),
+          lt(appointments.startsAt, end),
+          gt(appointments.endsAt, start),
+          exclude ? ne(appointments.id, exclude) : undefined
+        )
+      )
+      .limit(1);
+  }
+  const clashMessage = (c: { startsAt: Date; service: string; leadName: string | null }, tz: string) =>
+    `${c.leadName ?? 'Another patient'} is already booked then (${c.service}, ${formatSlot(c.startsAt, tz)}).`;
+
   // ---------------------------------------------------------------- overview
   r.get(
     '/overview',
@@ -50,6 +95,7 @@ export function dashboardRoutes(deps: AppDeps): Router {
       const org = req.auth!.org;
       const days = Math.min(365, Math.max(1, Number(req.query.days) || 30));
       const since = new Date(Date.now() - days * 86_400_000);
+      const before = new Date(Date.now() - 2 * days * 86_400_000);
       const orgLeads = and(eq(leads.orgId, org.id), gte(leads.createdAt, since));
 
       const [[convos], [leadStats], [appts], [followups], [answered], [unanswered]] = await Promise.all([
@@ -75,10 +121,31 @@ export function dashboardRoutes(deps: AppDeps): Router {
           .where(and(eq(messages.orgId, org.id), eq(messages.role, 'assistant'), sql`${messages.meta}->>'unanswered' = 'true'`, gte(messages.createdAt, since))),
       ]);
 
+      // The same numbers for the period before, so each one can say whether it is up or down.
+      const [[prevConvos], [prevLeads], [prevAppts], started, leadStarts] = await Promise.all([
+        db.select({ n: count() }).from(conversations).where(and(eq(conversations.orgId, org.id), gte(conversations.createdAt, before), lt(conversations.createdAt, since))),
+        db
+          .select({
+            n: count(),
+            high: sql<number>`count(*) filter (where ${leads.tier} = 'HIGH')::int`,
+            pipeline: sql<number>`coalesce(sum(${leads.estimatedValue}) filter (where ${leads.status} not in ('LOST','DO_NOT_CONTACT')), 0)::int`,
+          })
+          .from(leads)
+          .where(and(eq(leads.orgId, org.id), gte(leads.createdAt, before), lt(leads.createdAt, since))),
+        db.select({ n: count() }).from(appointments).where(and(eq(appointments.orgId, org.id), gte(appointments.createdAt, before), lt(appointments.createdAt, since))),
+        db.select({ at: conversations.createdAt }).from(conversations).where(and(eq(conversations.orgId, org.id), gte(conversations.createdAt, since))),
+        db.select({ at: leads.createdAt, value: leads.estimatedValue, status: leads.status, source: leads.source }).from(leads).where(orgLeads),
+      ]);
+      const closed = (d: Date) => !isOpenAt(org.hours, d, org.timezone);
+      const lateLeads = leadStarts.filter((l) => l.source === 'WEB_CHAT' && closed(l.at));
+      const today = utcToZoned(new Date(), org.timezone).date;
+      const dayStart = zonedToUtc(today, '00:00', org.timezone);
+
+      const span = Math.min(days, 90) - 1;
       const series = await db.execute<{ day: string; conversations: number; leads: number }>(sql`
         with days as (
           select generate_series(
-            date_trunc('day', now() at time zone ${org.timezone}) - interval '13 days',
+            date_trunc('day', now() at time zone ${org.timezone}) - make_interval(days => ${span}::int),
             date_trunc('day', now() at time zone ${org.timezone}),
             interval '1 day'
           ) as day
@@ -90,7 +157,7 @@ export function dashboardRoutes(deps: AppDeps): Router {
              and date_trunc('day', l.created_at at time zone ${org.timezone}) = d.day) as leads
         from days d order by d.day`);
 
-      const [attention, recentLeads, upcoming, unansweredList] = await Promise.all([
+      const [attention, recentLeads, upcoming, unansweredList, todays] = await Promise.all([
         db
           .select({
             id: conversations.id,
@@ -120,6 +187,13 @@ export function dashboardRoutes(deps: AppDeps): Router {
           .where(and(eq(messages.orgId, org.id), sql`${messages.meta}->>'unanswered' = 'true'`))
           .orderBy(desc(messages.createdAt))
           .limit(10),
+        db
+          .select({ appointment: appointments, leadName: leads.name, leadPhone: leads.phone })
+          .from(appointments)
+          .leftJoin(leads, eq(leads.id, appointments.leadId))
+          .where(and(eq(appointments.orgId, org.id), ne(appointments.status, 'CANCELLED'), gte(appointments.startsAt, dayStart), lt(appointments.startsAt, new Date(dayStart.getTime() + 86_400_000))))
+          .orderBy(asc(appointments.startsAt))
+          .limit(40),
       ]);
 
       res.json({
@@ -129,15 +203,24 @@ export function dashboardRoutes(deps: AppDeps): Router {
           leads: leadStats.n,
           highIntent: leadStats.high,
           appointmentsRequested: appts.n,
+          booked: leadStats.booked,
           bookingRate: leadStats.n ? Math.round((leadStats.booked / leadStats.n) * 100) : 0,
           pipelineValue: leadStats.pipeline,
           followupsSent: followups.n,
           answerRate: answered.n ? Math.round(((answered.n - unanswered.n) / answered.n) * 100) : 100,
         },
+        previous: { conversations: prevConvos.n, leads: prevLeads.n, highIntent: prevLeads.high, appointmentsRequested: prevAppts.n, pipelineValue: prevLeads.pipeline },
+        afterHours: {
+          conversations: started.filter((c) => closed(c.at)).length,
+          leads: lateLeads.length,
+          value: lateLeads.filter((l) => !['LOST', 'DO_NOT_CONTACT'].includes(l.status)).reduce((sum, l) => sum + l.value, 0),
+        },
+        openNow: isOpenAt(org.hours, new Date(), org.timezone),
+        today: todays.map((t) => ({ ...visit(t.appointment), leadName: t.leadName, leadPhone: t.leadPhone })),
         series: series.rows,
         attention,
         recentLeads,
-        upcoming: upcoming.map((u) => ({ ...u.appointment, leadName: u.leadName, leadPhone: u.leadPhone })),
+        upcoming: upcoming.map((u) => ({ ...visit(u.appointment), leadName: u.leadName, leadPhone: u.leadPhone })),
         unanswered: unansweredList.map((m) => ({
           conversationId: m.conversationId,
           question: (m.meta as { question?: string }).question ?? '',
@@ -170,6 +253,71 @@ export function dashboardRoutes(deps: AppDeps): Router {
         db.select({ n: count() }).from(leads).where(where),
       ]);
       res.json({ items, total: n });
+    })
+  );
+
+  /** The pipeline: every stage with its count, total value and most promising leads. */
+  r.get(
+    '/leads/board',
+    route(async (req, res) => {
+      const org = req.auth!.org;
+      const totals = await db
+        .select({ status: leads.status, n: count(), value: sql<number>`coalesce(sum(${leads.estimatedValue}), 0)::int` })
+        .from(leads)
+        .where(eq(leads.orgId, org.id))
+        .groupBy(leads.status);
+      const columns = await Promise.all(
+        BOARD.map(async (status) => {
+          const t = totals.find((x) => x.status === status);
+          const items = t
+            ? await db.select().from(leads).where(and(eq(leads.orgId, org.id), eq(leads.status, status))).orderBy(desc(leads.urgent), desc(leads.score), desc(leads.lastActivityAt)).limit(BOARD_COLUMN)
+            : [];
+          return { status, total: t?.n ?? 0, value: t?.value ?? 0, items };
+        })
+      );
+      res.json({ columns });
+    })
+  );
+
+  /** One box that finds a lead, something said in a chat, or a knowledge article. */
+  r.get(
+    '/search',
+    route(async (req, res) => {
+      const org = req.auth!.org;
+      const q = String(req.query.q ?? '').trim().slice(0, 80);
+      if (q.length < 2) return void res.json({ leads: [], conversations: [], articles: [] });
+      const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+      const digits = q.replace(/\D/g, '');
+      const [foundLeads, said, articles] = await Promise.all([
+        db
+          .select({ id: leads.id, name: leads.name, email: leads.email, phone: leads.phone, serviceInterest: leads.serviceInterest, status: leads.status })
+          .from(leads)
+          .where(and(eq(leads.orgId, org.id), or(ilike(leads.name, like), ilike(leads.email, like), ilike(leads.serviceInterest, like), digits.length >= 3 ? ilike(leads.phone, `%${digits}%`) : undefined)))
+          .orderBy(desc(leads.lastActivityAt))
+          .limit(6),
+        db
+          .selectDistinctOn([messages.conversationId], { id: messages.conversationId, body: messages.body, createdAt: messages.createdAt, leadName: leads.name })
+          .from(messages)
+          .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+          .leftJoin(leads, eq(leads.id, conversations.leadId))
+          .where(and(eq(messages.orgId, org.id), eq(messages.role, 'visitor'), ilike(messages.body, like)))
+          .orderBy(messages.conversationId, desc(messages.createdAt))
+          .limit(40),
+        db
+          .select({ id: knowledgeArticles.id, title: knowledgeArticles.title, category: knowledgeArticles.category })
+          .from(knowledgeArticles)
+          .where(and(eq(knowledgeArticles.orgId, org.id), ilike(knowledgeArticles.title, like)))
+          .orderBy(asc(knowledgeArticles.title))
+          .limit(5),
+      ]);
+      res.json({
+        leads: foundLeads,
+        conversations: said
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+          .slice(0, 5)
+          .map((m) => ({ id: m.id, leadName: m.leadName, createdAt: m.createdAt, text: excerpt(m.body, q) })),
+        articles,
+      });
     })
   );
 
@@ -233,7 +381,7 @@ export function dashboardRoutes(deps: AppDeps): Router {
       res.json({
         lead,
         conversations: convos.map((c) => ({ ...c, state: undefined, messages: transcript.filter((m) => m.conversationId === c.id) })),
-        appointments: appts,
+        appointments: appts.map(visit),
         outbound,
         activity: log,
       });
@@ -280,9 +428,14 @@ export function dashboardRoutes(deps: AppDeps): Router {
     route(async (req, res) => {
       const org = req.auth!.org;
       const id = uuidParam(req);
-      const deleted = await db.delete(leads).where(and(eq(leads.id, id), eq(leads.orgId, org.id))).returning({ id: leads.id });
-      if (!deleted.length) throw new HttpError(404, 'Lead not found.');
-      await logActivity(db, org.id, 'LEAD_DELETED', 'LEAD', id, {}, req.auth!.user.id);
+      // A patient who asks to be forgotten takes their chats along; otherwise the chats stay, without a name.
+      const withChats = req.query.chats === '1';
+      await db.transaction(async (tx) => {
+        if (withChats) await tx.delete(conversations).where(and(eq(conversations.leadId, id), eq(conversations.orgId, org.id)));
+        const deleted = await tx.delete(leads).where(and(eq(leads.id, id), eq(leads.orgId, org.id))).returning({ id: leads.id });
+        if (!deleted.length) throw new HttpError(404, 'Lead not found.');
+      });
+      await logActivity(db, org.id, 'LEAD_DELETED', 'LEAD', id, { withChats }, req.auth!.user.id);
       res.json({ ok: true });
     })
   );
@@ -386,7 +539,41 @@ export function dashboardRoutes(deps: AppDeps): Router {
         .where(and(...filters))
         .orderBy(asc(appointments.startsAt))
         .limit(500);
-      res.json({ items: rows.map((r) => ({ ...r.appointment, leadName: r.leadName, leadPhone: r.leadPhone, leadEmail: r.leadEmail })) });
+      res.json({ items: rows.map((r) => ({ ...visit(r.appointment), leadName: r.leadName, leadPhone: r.leadPhone, leadEmail: r.leadEmail })) });
+    })
+  );
+
+  /** Free start times on one clinic-local day, for booking or moving a visit. */
+  r.get(
+    '/appointments/open-times',
+    route(async (req, res) => {
+      const org = req.auth!.org;
+      const date = String(req.query.date ?? '');
+      if (!LOCAL_DATE.test(date)) throw new HttpError(400, 'date must be YYYY-MM-DD.');
+      const exclude = String(req.query.exclude ?? '');
+      const dayStart = zonedToUtc(date, '00:00', org.timezone);
+      const taken = await db
+        .select({ id: appointments.id, start: appointments.startsAt, end: appointments.endsAt })
+        .from(appointments)
+        .where(
+          and(
+            eq(appointments.orgId, org.id),
+            inArray(appointments.status, ['REQUESTED', 'CONFIRMED']),
+            gt(appointments.endsAt, dayStart),
+            lt(appointments.startsAt, new Date(dayStart.getTime() + 26 * 3_600_000))
+          )
+        );
+      const times = openTimes({
+        date,
+        now: new Date(),
+        tz: org.timezone,
+        hours: org.hours,
+        slotMinutes: org.slotMinutes,
+        // The notice period protects the clinic from the website, not from its own front desk.
+        minNoticeHours: 0,
+        busy: taken.filter((t) => t.id !== exclude),
+      });
+      res.json({ date, times: times.map((t) => t.toISOString()) });
     })
   );
 
@@ -396,16 +583,15 @@ export function dashboardRoutes(deps: AppDeps): Router {
     route(async (req, res) => {
       const org = req.auth!.org;
       const b = body(req);
-      // Either an exact instant, or a clinic-local date + time (what the dashboard sends).
-      const localDate = str(b, 'date', { max: 10 });
-      const localTime = str(b, 'time', { max: 5 });
-      const startsAt =
-        parseDate(b.startsAt, 'startsAt') ??
-        (localDate && /^\d{4}-\d{2}-\d{2}$/.test(localDate) && localTime && /^\d{2}:\d{2}$/.test(localTime)
-          ? zonedToUtc(localDate, localTime, org.timezone)
-          : undefined);
+      const startsAt = startFrom(b, org.timezone);
       if (!startsAt) throw new HttpError(400, 'Choose a date and time.');
       const service = str(b, 'service', { required: true, max: 120 })!;
+      const minutes = Math.min(480, Number(b.durationMinutes) || org.slotMinutes);
+      const endsAt = new Date(startsAt.getTime() + minutes * 60_000);
+      if (bool(b, 'allowOverlap') !== true) {
+        const [clash] = await clashes(org.id, startsAt, endsAt);
+        if (clash) throw new HttpError(409, clashMessage(clash, org.timezone));
+      }
       let leadId = str(b, 'leadId');
       if (leadId) {
         const [lead] = await db.select({ id: leads.id }).from(leads).where(and(eq(leads.id, leadId), eq(leads.orgId, org.id))).limit(1);
@@ -428,14 +614,13 @@ export function dashboardRoutes(deps: AppDeps): Router {
           .returning();
         leadId = lead.id;
       }
-      const minutes = Number(b.durationMinutes) || org.slotMinutes;
       const [appt] = await db
         .insert(appointments)
         .values({
           orgId: org.id,
           leadId,
           startsAt,
-          endsAt: new Date(startsAt.getTime() + minutes * 60_000),
+          endsAt,
           service,
           status: oneOf(b, 'status', APPT_STATUSES) ?? 'CONFIRMED',
           notes: str(b, 'notes', { max: 2000 }) ?? null,
@@ -446,7 +631,7 @@ export function dashboardRoutes(deps: AppDeps): Router {
       const [patient] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
       await scheduleReminders(db, org, appt, patient, new Date());
       await logActivity(db, org.id, 'APPOINTMENT_CREATED', 'APPOINTMENT', appt.id, { leadId, service }, req.auth!.user.id);
-      res.status(201).json(appt);
+      res.status(201).json(visit(appt));
     })
   );
 
@@ -460,24 +645,62 @@ export function dashboardRoutes(deps: AppDeps): Router {
       const [appt] = await db.select().from(appointments).where(and(eq(appointments.id, id), eq(appointments.orgId, org.id))).limit(1);
       if (!appt) throw new HttpError(404, 'Appointment not found.');
       const status = oneOf(b, 'status', APPT_STATUSES);
-      const startsAt = parseDate(b.startsAt, 'startsAt');
+      const startsAt = startFrom(b, org.timezone);
       const notes = nullableStr(b, 'notes', 2000);
       const patch: Partial<typeof appt> = { updatedAt: new Date() };
       if (status) patch.status = status;
       if (startsAt) {
         patch.startsAt = startsAt;
         patch.endsAt = new Date(startsAt.getTime() + (appt.endsAt.getTime() - appt.startsAt.getTime()));
+        // The patient agreed to the old time, not to this one.
+        if (startsAt.getTime() !== appt.startsAt.getTime()) patch.patientConfirmedAt = null;
+        if (bool(b, 'allowOverlap') !== true) {
+          const [clash] = await clashes(org.id, startsAt, patch.endsAt, id);
+          if (clash) throw new HttpError(409, clashMessage(clash, org.timezone));
+        }
       }
       if (notes !== undefined) patch.notes = notes;
       const [updated] = await db.update(appointments).set(patch).where(eq(appointments.id, id)).returning();
       await onAppointmentChange(db, org, appt, updated, new Date());
+      const moved = !!startsAt && startsAt.getTime() !== appt.startsAt.getTime();
+      if (moved && bool(b, 'notify') && appt.leadId && startsAt.getTime() > Date.now()) {
+        const [patient] = await db.select().from(leads).where(eq(leads.id, appt.leadId)).limit(1);
+        if (patient?.email && !patient.optedOut) {
+          let manageToken = updated.manageToken;
+          if (!manageToken) {
+            manageToken = newManageToken();
+            await db.update(appointments).set({ manageToken }).where(eq(appointments.id, id));
+          }
+          const base = deps.config.publicUrl;
+          const mail = renderMoved({
+            org,
+            lead: patient,
+            service: updated.service,
+            label: formatSlot(updated.startsAt, org.timezone),
+            previous: formatSlot(appt.startsAt, org.timezone),
+            manageUrl: base ? `${base}/a/${manageToken}` : undefined,
+            unsubscribeUrl: base ? `${base}/u/${patient.unsubscribeToken}` : undefined,
+          });
+          await db.insert(outboundMessages).values({
+            orgId: org.id,
+            leadId: patient.id,
+            appointmentId: id,
+            kind: 'CONFIRMATION',
+            toAddress: patient.email,
+            subject: mail.subject,
+            body: mail.text,
+            scheduledFor: new Date(),
+          });
+          deps.kick?.();
+        }
+      }
       if (status && appt.leadId) {
         const [lead] = await db.select().from(leads).where(eq(leads.id, appt.leadId)).limit(1);
         if (lead && status === 'CONFIRMED' && !['BOOKED', 'WON'].includes(lead.status)) await setLeadStatus(db, lead, 'BOOKED', req.auth!.user.id);
         if (lead && status === 'COMPLETED' && lead.status !== 'WON') await setLeadStatus(db, lead, 'WON', req.auth!.user.id);
       }
       await logActivity(db, org.id, 'APPOINTMENT_UPDATED', 'APPOINTMENT', id, { status, startsAt }, req.auth!.user.id);
-      res.json(updated);
+      res.json(visit(updated));
     })
   );
 

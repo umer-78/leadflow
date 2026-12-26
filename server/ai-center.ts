@@ -15,7 +15,7 @@ import { automationsOf } from './automations.ts';
 import { cloudCost, type CloudUsage } from './cloud-ai.ts';
 import { receptionistFor, slotFinder } from './chat.ts';
 import { newChatState, type TurnResult } from './receptionist/engine.ts';
-import { isOpenAt, utcToZoned } from './scheduling.ts';
+import { DAY_KEYS, isOpenAt, utcToZoned } from './scheduling.ts';
 
 const DAY = 86_400_000;
 
@@ -247,7 +247,7 @@ export async function setupChecks(db: DB, org: Organization, emailLive: boolean,
       ? { id: 'alerts', area: 'Clinic', status: 'ok', title: 'Team alerts', detail: `New leads, bookings and urgent problems are emailed to ${org.notificationEmail ?? org.email}.` }
       : { id: 'alerts', area: 'Clinic', status: 'fail', title: 'Nowhere to send team alerts', detail: 'Add a notification email so the team hears about new leads, bookings and urgent problems.', fix: clinic }
   );
-  const openDays = Object.values(org.hours ?? {}).filter((d) => d.length).length;
+  const openDays = org.hours ? DAY_KEYS.filter((d) => org.hours[d]?.length).length : 0;
   add(
     openDays
       ? { id: 'hours', area: 'Clinic', status: 'ok', title: 'Opening hours', detail: `Open ${openDays} day${openDays === 1 ? '' : 's'} a week; the assistant only offers times inside these hours.` }

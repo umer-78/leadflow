@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { WeeklyHours } from '../server/db/schema.ts';
-import { describeHours, findSlots, formatSlot, isOpenAt, nextOpening, utcToZoned, zonedToUtc } from '../server/scheduling.ts';
+import { describeHours, findSlots, formatSlot, intervalsOn, isOpenAt, nextOpening, utcToZoned, zonedToUtc } from '../server/scheduling.ts';
 
 const HOURS: WeeklyHours = {
   sun: [],
@@ -80,5 +80,25 @@ describe('slot search', () => {
     const busy = [{ start: zonedToUtc('2026-10-21', '09:30', TZ), end: zonedToUtc('2026-10-21', '12:00', TZ) }];
     const tight = findSlots({ ...base, now, busy, date: '2026-10-21', partOfDay: 'morning' });
     assert.deepEqual(tight.map((s) => utcToZoned(s, TZ).date), ['2026-10-21', '2026-10-22', '2026-10-22']);
+  });
+});
+
+describe('closed days', () => {
+  const closedHours: WeeklyHours = { ...HOURS, closed: ['2026-12-25'] };
+  const base = { tz: TZ, hours: closedHours, slotMinutes: 30, minNoticeHours: 2, busy: [] as { start: Date; end: Date }[] };
+
+  it('has no opening times on a closed date, whatever its weekday', () => {
+    assert.deepEqual(intervalsOn(closedHours, '2026-12-25'), []); // a Friday
+    assert.deepEqual(intervalsOn(closedHours, '2026-12-24'), [['09:00', '17:00']]);
+    assert.ok(!isOpenAt(closedHours, new Date('2026-12-25T15:00:00Z'), TZ)); // Fri 10:00
+  });
+
+  it('offers no slots on a closed date and opens next on the following open day', () => {
+    const slots = findSlots({ ...base, now: new Date('2026-12-24T22:00:00Z'), limit: 3 }); // Thu 17:00
+    assert.ok(slots.length > 0);
+    assert.ok(slots.every((d) => utcToZoned(d, TZ).date !== '2026-12-25'));
+    assert.equal(utcToZoned(slots[0], TZ).date, '2026-12-28'); // the next Monday
+    assert.equal(nextOpening(closedHours, new Date('2026-12-24T22:00:00Z'), TZ)?.toISOString(), '2026-12-28T14:00:00.000Z');
+    assert.deepEqual(findSlots({ ...base, now: new Date('2026-12-24T22:00:00Z'), date: '2026-12-25' }).map((d) => utcToZoned(d, TZ).date)[0], '2026-12-28');
   });
 });

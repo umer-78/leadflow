@@ -57,7 +57,7 @@ export function automationsOf(org: Pick<Organization, 'automations'>): Automatio
   const a = org.automations ?? {};
   const out = {} as AutomationSettings;
   for (const key of Object.keys(DEFAULT_AUTOMATIONS) as (keyof AutomationSettings)[]) {
-    Object.assign(out, { [key]: { ...DEFAULT_AUTOMATIONS[key], ...(a[key] ?? {}) } });
+    Object.assign(out, { [key]: { ...DEFAULT_AUTOMATIONS[key], ...a[key] } });
   }
   return out;
 }

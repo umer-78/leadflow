@@ -57,7 +57,7 @@ function Source({ url }: { url: string }) {
     /* keep the raw URL */
   }
   return (
-    <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-teal-700 hover:underline">
+    <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-teal-700 tap hover:underline">
       {label} <ExternalLink size={11} />
     </a>
   );
