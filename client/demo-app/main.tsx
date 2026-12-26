@@ -25,11 +25,11 @@ function DemoBar() {
     return () => ro.disconnect();
   }, []);
   return (
-    <div ref={ref} className="sticky top-0 z-50 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-teal-900 px-4 py-2 text-center text-[13px] text-teal-50">
+    <div ref={ref} role="region" aria-label="About this demo" className="sticky top-0 z-50 flex items-center justify-between gap-3 bg-lamp px-4 py-1.5 text-[13px] text-[#15202f] max-lg:py-0">
       <span>
-        <b className="font-semibold text-white">Live demo.</b> The real LeadFlow dashboard, running in your browser on a sample clinic. Changes reset when you reload.
+        <b className="font-semibold">Live demo.</b> <span className="hidden sm:inline">The real dashboard with a sample clinic, running in your browser. </span>Reload to start again.
       </span>
-      <a href="../" className="font-semibold text-white underline underline-offset-2 hover:no-underline">
+      <a href="../" className="tap flex-none font-semibold underline underline-offset-2 hover:no-underline">
         Back to the site
       </a>
     </div>

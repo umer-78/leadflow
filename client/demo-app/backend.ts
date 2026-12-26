@@ -11,8 +11,8 @@
 import { DEMO_CLINIC, demoArticles } from '../../server/knowledge/demo.ts';
 import { Receptionist, newChatState, type Article as EngineArticle, type ChatState, type ClinicPort, type TurnResult } from '../../server/receptionist/engine.ts';
 import { scoreLead } from '../../server/receptionist/scoring.ts';
-import { findSlots, formatSlot, isOpenAt, utcToZoned } from '../../server/scheduling.ts';
-import { FOLLOWUP_STEPS, renderFollowup } from '../../server/emails.ts';
+import { findSlots, formatSlot, isOpenAt, openTimes, utcToZoned, zonedToUtc } from '../../server/scheduling.ts';
+import { FOLLOWUP_STEPS, renderFollowup, renderMoved } from '../../server/emails.ts';
 import type { KnowledgeArticle, Lead as DbLead, Organization } from '../../server/db/schema.ts';
 import type {
   Appointment,
@@ -72,6 +72,7 @@ let settings: Settings = {
   plan: 'growth',
   planStatus: 'active',
   isDemo: true,
+  calendarToken: null,
   emailLive: false,
   publicUrl: location.href.replace(/[#?].*$/, '').replace(/\/(index\.html)?$/, ''),
 };
@@ -160,7 +161,7 @@ function portAt(now: Date, leadRef: () => Lead | undefined): ClinicPort {
         service,
         status: 'REQUESTED',
         notes: null,
-        source: 'chat',
+        source: 'AI_RECEPTIONIST',
         patientConfirmedAt: null,
         createdAt: now.toISOString(),
       };
@@ -280,7 +281,7 @@ function session(startedAt: number, page: string) {
     if (!lead && (c.name || c.phone || c.email)) {
       lead = {
         id: id('lead'), name: c.name ?? null, email: c.email ?? null, phone: c.phone ?? null, serviceInterest: state.service ?? null,
-        status: 'NEW', score: 0, tier: 'LOW', scoreReasons: [], estimatedValue: 0, urgent: false, source: 'chat', notes: null,
+        status: 'NEW', score: 0, tier: 'LOW', scoreReasons: [], estimatedValue: 0, urgent: false, source: 'WEB_CHAT', notes: null,
         optedOut: false, waitlist: false, lastActivityAt: iso(at), createdAt: iso(at),
       };
       leads.unshift(lead);
@@ -403,12 +404,72 @@ const SCRIPTS: Script[] = [
   { ago: at(1, 20.4), page: 'https://brightside-dental.example/implants', messages: ['I lost a tooth, how much is an implant?', 'does insurance cover it?', "I'm Leo Martins, 555-702-3318, leo.martins@example.com", 'Can you call me back tomorrow?'] },
   { ago: at(0, 23.1), messages: ['Do you have any openings next week for a cleaning?', "I'm Sam Rivera, 555-201-3344", '{slot}'] },
   { ago: at(0, 0.6), messages: ['how much is root canal treatment', 'will it hurt?'] },
+  // The rest of the last two months: the period before needs something to compare with.
+  { ago: at(57, 20.2), messages: ['do you do emergency appointments?'], close: true },
+  { ago: at(54, 19.1), messages: ['how much is invisalign', "I'm Noah Bennett, noah.bennett@example.com"], status: 'LOST', notes: 'Went with a clinic closer to work.' },
+  { ago: at(51, 11.3), messages: ['do you see kids?', "It's for my daughter. I'm Hannah Cole, 555-640-1182"], status: 'WON' },
+  { ago: at(47, 21.8), messages: ['whats the price of a bridge', 'and does it look natural?'], close: true },
+  { ago: at(44, 13.6), messages: ['I grind my teeth at night, can you help?', "I'm Daniel Osei, 555-318-7760"], status: 'WON' },
+  { ago: at(40, 22.4), messages: ['how much are implants', "I'm Ruth Alvarez, ruth.alvarez@example.com"], status: 'LOST', notes: 'Asked again in the new year.' },
+  { ago: at(36, 9.7), messages: ['are you taking new patients?', 'what should I bring?'], close: true },
+  { ago: at(33, 18.9), messages: ['do you have parking?'], close: true },
+  { ago: at(29, 20.6), messages: ['my gums bleed when I brush', "I'm Lucas Moreau, 555-229-4471"], status: 'WON' },
+  { ago: at(26, 8.2), messages: ['how long does a crown last', 'how much is it?'], close: true },
+  { ago: at(24, 19.3), messages: ['Is whitening safe if I have sensitive teeth?', "I'm Nadia Petrov, nadia.petrov@example.com"], status: 'CONTACTED' },
+  { ago: at(23, 22.1), messages: ['do you take Cigna?'], close: true },
+  { ago: at(20, 21.2), messages: ['what does all-on-4 cost?', "I'm Walter Hughes, 555-901-3357, walter.hughes@example.com", 'how long does the whole thing take?'], status: 'QUALIFIED', notes: 'Coming in with his wife to talk it over.' },
+  { ago: at(18, 10.8), messages: ['are you open on friday afternoon?'], close: true },
+  { ago: at(17, 23.4), messages: ['lost a filling, is that urgent?', "I'm Ivy Chen, 555-776-0192"], status: 'WON' },
+  { ago: at(14, 20.9), messages: ['how much is a consultation for invisalign?', "I'm Omar Farouk, omar.farouk@example.com, 555-430-2266"], status: 'QUALIFIED' },
+  { ago: at(12, 18.7), messages: ['does a root canal hurt?', 'how long is recovery?'], close: true },
+  { ago: at(11, 21.6), messages: ['can I get veneers on just two teeth?', "I'm Sofia Rossi, sofia.rossi@example.com"], status: 'CONTACTED' },
+  { ago: at(9, 7.4), messages: ['how often should I get a cleaning?'], close: true },
+  { ago: at(8, 19.6), messages: ['Do you do dentures for one missing tooth?', "I'm Harold Finch, 555-118-9034"], status: 'CONTACTED' },
+  { ago: at(6, 21.1), messages: ['do you have a payment plan for implants?', "I'm Grace Okoro, grace.okoro@example.com, 555-267-8841", 'I would like to book a consultation for next week'] },
+  { ago: at(4, 20.3), messages: ['is it normal for my jaw to click?'], close: true },
+  { ago: at(4, 12.9), messages: ['how much is teeth cleaning', "I'm Ben Alder, 555-902-4410"] },
+  { ago: at(2, 22.7), messages: ['Hi, my crown fell off, what do I do?', "I'm Priscilla Dean, 555-344-7098"] },
+  { ago: at(1, 18.4), messages: ['do you do same day crowns?', 'ok and what do they cost?', "I'm Marco Silva, marco.silva@example.com"] },
 ];
+
+/** Regular visits the front desk booked itself, so the sample calendar looks like a working week. */
+const REGULARS: [name: string, phone: string, service: string][] = [
+  ['Eleanor Shaw', '555-120-4481', 'Check-up and cleaning'],
+  ['Tariq Aziz', '555-120-7713', 'Dental crowns'],
+  ['Megan Lloyd', '555-120-9920', 'Check-up and cleaning'],
+  ['Victor Nguyen', '555-120-3305', 'Root canal treatment'],
+  ['Joan Peters', '555-120-6654', 'Tooth-coloured fillings'],
+  ['Amara Diallo', '555-120-2298', 'Check-up and cleaning'],
+  ['Sean Murphy', '555-120-8047', 'Dentures'],
+  ['Lily Zhang', '555-120-5576', 'Teeth whitening'],
+];
+/** Clinic-local times, by the day's place in the pattern. */
+const PATTERN = [['09:00', '10:30', '14:00'], ['09:30', '13:00', '15:30'], ['10:00', '11:30', '14:30', '16:00'], ['09:00', '13:30'], ['10:30', '12:00', '15:00']];
+
+function seedRegulars() {
+  const tz = settings.timezone;
+  let n = 0;
+  for (let i = -6; i <= 9; i++) {
+    const { date } = utcToZoned(new Date(NOW + i * DAY), tz);
+    const free = openTimes({ date, now: new Date(0), tz, hours: settings.hours, slotMinutes: settings.slotMinutes, minNoticeHours: 0, busy: busy() }).map((d) => d.getTime());
+    for (const time of PATTERN[((i % 5) + 5) % 5]) {
+      const start = zonedToUtc(date, time, tz);
+      if (!free.includes(start.getTime())) continue;
+      const [name, phone, service] = REGULARS[n++ % REGULARS.length];
+      appointments.push({
+        id: id('apt'), leadId: null, startsAt: start.toISOString(), endsAt: new Date(start.getTime() + settings.slotMinutes * 60_000).toISOString(), service,
+        status: start.getTime() < NOW ? 'COMPLETED' : 'CONFIRMED', notes: null, source: 'MANUAL', patientConfirmedAt: null, createdAt: iso(NOW - 70 * DAY), leadName: name, leadPhone: phone.replace(/\D/g, ''),
+      });
+    }
+  }
+}
 
 let ready: Promise<void> | undefined;
 function seed(): Promise<void> {
   ready ??= (async () => {
-    for (const s of SCRIPTS) await play(s);
+    // Oldest first: a time one patient took is gone for the next.
+    for (const s of [...SCRIPTS].sort((a, b) => b.ago - a.ago)) await play(s);
+    seedRegulars();
     // Past visits read as finished, and the latest request as confirmed by the front desk.
     for (const a of appointments) {
       if (new Date(a.endsAt).getTime() < NOW) a.status = 'COMPLETED';
@@ -443,12 +504,13 @@ function seed(): Promise<void> {
 const leadName = (lid: string | null) => leads.find((l) => l.id === lid)?.name ?? null;
 const withLead = <T extends { leadId: string | null }>(x: T) => {
   const l = leads.find((v) => v.id === x.leadId);
-  return { ...x, leadName: l?.name ?? null, leadPhone: l?.phone ?? null, leadEmail: l?.email ?? null };
+  const own = x as { leadName?: string | null; leadPhone?: string | null };
+  return { ...x, leadName: l?.name ?? own.leadName ?? null, leadPhone: l?.phone ?? own.leadPhone ?? null, leadEmail: l?.email ?? null };
 };
 const summary = (c: Conversation & { messages: Message[] }): Conversation => {
   const { messages, ...rest } = c;
   const l = leads.find((v) => v.id === c.leadId);
-  return { ...rest, leadName: l?.name ?? null, leadTier: l?.tier ?? null, preview: [...messages].reverse().find((m) => m.role === 'visitor')?.body ?? '' };
+  return { ...rest, leadName: l?.name ?? null, leadTier: l?.tier ?? null, preview: messages.find((m) => m.role === 'visitor')?.body ?? '' };
 };
 const within = (t: string, days: number) => new Date(t).getTime() >= NOW - days * DAY;
 
@@ -464,7 +526,13 @@ function unanswered() {
   return out.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
+const isOpenLead = (l: Lead) => !['LOST', 'DO_NOT_CONTACT'].includes(l.status);
+const value = (list: Lead[]) => list.filter(isOpenLead).reduce((sum, l) => sum + l.estimatedValue, 0);
+const closedAt = (t: string) => !isOpenAt(settings.hours, new Date(t), settings.timezone);
+
 function overview(days: number) {
+  const before = (t: string) => within(t, days * 2) && !within(t, days);
+  const prevLeads = leads.filter((l) => before(l.createdAt));
   const ls = leads.filter((l) => within(l.createdAt, days));
   const cs = conversations.filter((c) => within(c.createdAt, days));
   const replies = cs.flatMap((c) => c.messages.filter((m) => m.role === 'assistant' && m.meta.skill !== 'greeting'));
@@ -485,11 +553,29 @@ function overview(days: number) {
       leads: ls.length,
       highIntent: ls.filter((l) => l.tier === 'HIGH').length,
       appointmentsRequested: appointments.filter((a) => within(a.createdAt, days)).length,
+      booked: ls.filter((l) => l.status === 'BOOKED' || l.status === 'WON').length,
       bookingRate: ls.length ? Math.round((ls.filter((l) => l.status === 'BOOKED' || l.status === 'WON').length / ls.length) * 100) : 0,
-      pipelineValue: ls.filter((l) => !['LOST', 'DO_NOT_CONTACT'].includes(l.status)).reduce((s, l) => s + l.estimatedValue, 0),
+      pipelineValue: value(ls),
       followupsSent: outbound.filter((o) => o.kind === 'FOLLOWUP' && o.sentAt && within(o.sentAt, days)).length,
       answerRate: replies.length ? Math.round(((replies.length - gaps) / replies.length) * 100) : 100,
     },
+    previous: {
+      conversations: conversations.filter((c) => before(c.createdAt)).length,
+      leads: prevLeads.length,
+      highIntent: prevLeads.filter((l) => l.tier === 'HIGH').length,
+      appointmentsRequested: appointments.filter((a) => before(a.createdAt)).length,
+      pipelineValue: value(prevLeads),
+    },
+    afterHours: {
+      conversations: cs.filter((c) => closedAt(c.createdAt)).length,
+      leads: ls.filter((l) => l.source === 'WEB_CHAT' && closedAt(l.createdAt)).length,
+      value: value(ls.filter((l) => l.source === 'WEB_CHAT' && closedAt(l.createdAt))),
+    },
+    openNow: !closedAt(iso(Date.now())),
+    today: appointments
+      .filter((a) => a.status !== 'CANCELLED' && utcToZoned(new Date(a.startsAt), settings.timezone).date === utcToZoned(new Date(), settings.timezone).date)
+      .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
+      .map(withLead),
     series,
     attention: conversations
       .filter((c) => c.needsAttention)
@@ -498,7 +584,7 @@ function overview(days: number) {
         return { id: c.id, status: c.status, reason: c.attentionReason, lastMessageAt: c.lastMessageAt, leadId: c.leadId, leadName: l?.name ?? null, leadPhone: l?.phone ?? null };
       }),
     recentLeads: [...leads].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 6),
-    upcoming: appointments.filter((a) => new Date(a.startsAt).getTime() > NOW && a.status !== 'CANCELLED').sort((a, b) => a.startsAt.localeCompare(b.startsAt)).map(withLead),
+    upcoming: appointments.filter((a) => new Date(a.startsAt).getTime() > NOW && a.status !== 'CANCELLED').sort((a, b) => a.startsAt.localeCompare(b.startsAt)).slice(0, 8).map(withLead),
     unanswered: unanswered().slice(0, 5),
   };
 }
@@ -522,7 +608,7 @@ function aiActivity(days: number) {
       visitorMessages: visitor.length,
       handledAlone: cs.filter((c) => !c.needsAttention).length,
       escalations: [...reasons].map(([reason, count]) => ({ reason, count })),
-      bookings: appointments.filter((a) => a.source === 'chat' && within(a.createdAt, days)).length,
+      bookings: appointments.filter((a) => a.source === 'AI_RECEPTIONIST' && within(a.createdAt, days)).length,
       leads: leads.filter((l) => within(l.createdAt, days)).length,
       afterHours: cs.filter((c) => !isOpenAt(settings.hours, new Date(c.createdAt), settings.timezone)).length,
       byHour,
@@ -613,7 +699,35 @@ async function handle(method: string, url: URL, body: Body): Promise<unknown> {
 
   if (p === '/overview') return overview(Number(q.get('days')) || 30);
 
+  if (p === '/search') {
+    const query = (q.get('q') ?? '').trim().toLowerCase();
+    if (query.length < 2) return { leads: [], conversations: [], articles: [] };
+    const digits = query.replace(/\D/g, '');
+    return {
+      leads: leads
+        .filter((l) => [l.name, l.email, l.serviceInterest].some((v) => v?.toLowerCase().includes(query)) || (digits.length >= 3 && l.phone?.includes(digits)))
+        .slice(0, 6),
+      conversations: [...conversations]
+        .sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt))
+        .flatMap((c) => {
+          const m = [...c.messages].reverse().find((x) => x.role === 'visitor' && x.body.toLowerCase().includes(query));
+          return m ? [{ id: c.id, leadName: leadName(c.leadId), createdAt: m.createdAt, text: m.body.slice(0, 110) }] : [];
+        })
+        .slice(0, 5),
+      articles: articles.filter((a) => a.title.toLowerCase().includes(query)).slice(0, 5),
+    };
+  }
+
   if (seg[0] === 'leads') {
+    if (seg[1] === 'board') {
+      const stages: LeadStatus[] = ['NEW', 'CONTACTED', 'QUALIFIED', 'BOOKED', 'WON', 'LOST'];
+      return {
+        columns: stages.map((status) => {
+          const items = leads.filter((l) => l.status === status).sort((a, b) => Number(b.urgent) - Number(a.urgent) || b.score - a.score);
+          return { status, total: items.length, value: items.reduce((sum, l) => sum + l.estimatedValue, 0), items: items.slice(0, 30) };
+        }),
+      };
+    }
     if (!seg[1] && method === 'GET') {
       let list = [...leads];
       const search = q.get('q')?.toLowerCase();
@@ -630,7 +744,7 @@ async function handle(method: string, url: URL, body: Body): Promise<unknown> {
       const lead: Lead = {
         id: id('lead'), name: (body.name as string) || null, email: (body.email as string) || null, phone: (body.phone as string) || null,
         serviceInterest: (body.serviceInterest as string) || null, status: 'NEW', score: 0, tier: 'LOW', scoreReasons: [], estimatedValue: 0,
-        urgent: false, source: 'manual', notes: (body.notes as string) || null, optedOut: false, waitlist: false, lastActivityAt: iso(Date.now()), createdAt: iso(Date.now()),
+        urgent: false, source: 'MANUAL', notes: (body.notes as string) || null, optedOut: false, waitlist: false, lastActivityAt: iso(Date.now()), createdAt: iso(Date.now()),
       };
       const s = scoreLead({ service: lead.serviceInterest, caseValue: receptionist.caseValueFor(lead.serviceInterest), hasName: !!lead.name, hasPhone: !!lead.phone, hasEmail: !!lead.email, appointmentRequested: false, askedToBook: false, urgent: false, wantsSoon: false, buyingSignals: 0, visitorMessages: 0, optedOut: false });
       Object.assign(lead, { score: s.score, tier: s.tier, scoreReasons: s.reasons, estimatedValue: s.estimatedValue });
@@ -642,6 +756,7 @@ async function handle(method: string, url: URL, body: Body): Promise<unknown> {
     if (!lead) throw new HttpError(404, 'Lead not found.');
     if (method === 'DELETE') {
       leads = leads.filter((l) => l.id !== lead.id);
+      if (q.get('chats') === '1') conversations = conversations.filter((c) => c.leadId !== lead.id);
       for (const c of conversations) if (c.leadId === lead.id) c.leadId = null;
       outbound = outbound.filter((o) => o.leadId !== lead.id);
       return { ok: true };
@@ -687,14 +802,65 @@ async function handle(method: string, url: URL, body: Body): Promise<unknown> {
   }
 
   if (seg[0] === 'appointments') {
+    const tz = settings.timezone;
+    const active = (a: Appointment) => a.status === 'REQUESTED' || a.status === 'CONFIRMED';
+    if (seg[1] === 'open-times') {
+      const taken = appointments.filter((a) => active(a) && a.id !== q.get('exclude')).map((a) => ({ start: new Date(a.startsAt), end: new Date(a.endsAt) }));
+      const date = q.get('date') ?? '';
+      return { date, times: openTimes({ date, now: new Date(), tz, hours: settings.hours, slotMinutes: settings.slotMinutes, minNoticeHours: 0, busy: taken }).map((d) => d.toISOString()) };
+    }
+    const starts = body.date && body.time ? zonedToUtc(String(body.date), String(body.time), tz) : body.startsAt ? new Date(String(body.startsAt)) : undefined;
+    const checkClash = (start: Date, end: Date, own?: string) => {
+      const clash = appointments.find((x) => active(x) && x.id !== own && new Date(x.startsAt) < end && new Date(x.endsAt) > start);
+      if (clash && body.allowOverlap !== true) throw new HttpError(409, `${withLead(clash).leadName ?? 'Another patient'} is already booked then (${clash.service}, ${formatSlot(new Date(clash.startsAt), tz)}).`);
+    };
+    if (!seg[1] && method === 'POST') {
+      if (!starts) throw new HttpError(400, 'Choose a date and time.');
+      const end = new Date(starts.getTime() + settings.slotMinutes * 60_000);
+      checkClash(starts, end);
+      const now = iso(Date.now());
+      const lead: Lead = {
+        id: id('lead'), name: (body.name as string) || null, email: (body.email as string) || null, phone: (body.phone as string) || null, serviceInterest: (body.service as string) || null,
+        status: 'BOOKED', score: 0, tier: 'LOW', scoreReasons: [], estimatedValue: 0, urgent: false, source: 'MANUAL', notes: null, optedOut: false, waitlist: false, lastActivityAt: now, createdAt: now,
+      };
+      leads.unshift(lead);
+      const a: Appointment = {
+        id: id('apt'), leadId: lead.id, startsAt: starts.toISOString(), endsAt: end.toISOString(), service: String(body.service ?? 'Consultation'), status: (body.status as AppointmentStatus) ?? 'CONFIRMED',
+        notes: (body.notes as string) || null, source: 'MANUAL', patientConfirmedAt: null, createdAt: now,
+      };
+      appointments.push(a);
+      return withLead(a);
+    }
     if (!seg[1]) {
       const from = q.get('from') ? new Date(q.get('from')!).getTime() : NOW - 30 * DAY;
-      return { items: appointments.filter((a) => new Date(a.startsAt).getTime() >= from).sort((a, b) => a.startsAt.localeCompare(b.startsAt)).map(withLead) };
+      const to = q.get('to') ? new Date(q.get('to')!).getTime() : Infinity;
+      return {
+        items: appointments
+          .filter((a) => new Date(a.startsAt).getTime() >= from && new Date(a.startsAt).getTime() <= to)
+          .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
+          .map(withLead),
+      };
     }
     const a = appointments.find((v) => v.id === seg[1]);
     if (!a) throw new HttpError(404, 'Appointment not found.');
-    a.status = (body.status as AppointmentStatus) ?? a.status;
-    if (a.leadId) activityLog.push({ id: id('act'), leadId: a.leadId, action: 'appointment.status_changed', createdAt: iso(Date.now()), details: { to: a.status, by: me.user.name } });
+    if (starts && starts.toISOString() !== a.startsAt) {
+      const end = new Date(starts.getTime() + new Date(a.endsAt).getTime() - new Date(a.startsAt).getTime());
+      checkClash(starts, end, a.id);
+      const previous = formatSlot(new Date(a.startsAt), tz);
+      Object.assign(a, { startsAt: starts.toISOString(), endsAt: end.toISOString(), patientConfirmedAt: null });
+      const lead = leads.find((l) => l.id === a.leadId);
+      if (body.notify && lead?.email) {
+        const mail = renderMoved({ org: org(), lead: lead as unknown as DbLead, service: a.service, label: formatSlot(starts, tz), previous });
+        outbound.unshift({ id: id('out'), leadId: lead.id, kind: 'CONFIRMATION', step: null, toAddress: lead.email, subject: mail.subject, body: mail.text, status: 'LOGGED', statusReason: 'Logged: email delivery is off in the demo', scheduledFor: iso(Date.now()), sentAt: iso(Date.now()), leadName: lead.name });
+      }
+      if (a.leadId) activityLog.push({ id: id('act'), leadId: a.leadId, action: 'appointment.moved', createdAt: iso(Date.now()), details: { from: previous, to: formatSlot(starts, tz), by: me.user.name } });
+    }
+    if (body.status && body.status !== a.status) {
+      a.status = body.status as AppointmentStatus;
+      const lead = leads.find((l) => l.id === a.leadId);
+      if (lead && a.status === 'COMPLETED') lead.status = 'WON';
+      if (a.leadId) activityLog.push({ id: id('act'), leadId: a.leadId, action: 'appointment.status_changed', createdAt: iso(Date.now()), details: { to: a.status, by: me.user.name } });
+    }
     return withLead(a);
   }
 
@@ -761,13 +927,18 @@ async function handle(method: string, url: URL, body: Body): Promise<unknown> {
     return { items: outbound.slice(offset, offset + (Number(q.get('limit')) || 50)), total: outbound.length, emailLive: false };
   }
 
+  if (p === '/settings/calendar') {
+    settings.calendarToken = method === 'DELETE' ? null : `sample-${Math.random().toString(36).slice(2, 12)}`;
+    return { calendarToken: settings.calendarToken };
+  }
+
   if (seg[0] === 'settings') {
     if (seg[1] === 'rotate-key') {
       settings = { ...settings, publicKey: `pk_demo_${Math.random().toString(36).slice(2, 10)}` };
       return settings;
     }
     if (method === 'PATCH') {
-      settings = { ...settings, ...(body as Partial<Settings>), automations: { ...settings.automations, ...((body.automations as Partial<Automations>) ?? {}) } };
+      settings = { ...settings, ...(body as Partial<Settings>), automations: { ...settings.automations, ...(body.automations as Partial<Automations> | undefined) } };
       me.org.name = settings.name;
       rebuild();
       return settings;
