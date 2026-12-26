@@ -29,9 +29,13 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - name: Typecheck
+      - name: Lint and typecheck
         run: npm run lint
-      - name: Tests (AI engine, receptionist, scheduling, API against Postgres)
-        run: npm test
+      - name: Tests (AI engine, receptionist, scheduling, API against Postgres), at least 95% of lines covered
+        run: npm run test:coverage
       - name: Build
         run: npm run build
+      - name: Build the live demos (docs/)
+        run: npm run build:site && npm run build:home && npm run build:app
+      - name: Open every page in Chrome (phone and laptop, light and dark, accessibility)
+        run: npm run test:pages

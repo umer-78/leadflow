@@ -108,7 +108,7 @@ export function demoArticles(): (LibraryArticle & { priceMin: number | null; pri
     const policy = DEMO_POLICIES[a.slug];
     return {
       ...a,
-      ...(policy ?? {}),
+      ...policy,
       published: policy ? true : (a.published ?? true),
       priceMin: price ? price[0] : null,
       priceMax: price ? price[1] : null,

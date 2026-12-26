@@ -2286,7 +2286,7 @@ export class Receptionist {
     const chat = t.chat;
     let text = reply.text.trim();
     const suggestions = [...(reply.suggestions ?? [])];
-    const ui: ReplyUi = { ...(reply.ui ?? {}) };
+    const ui: ReplyUi = { ...reply.ui };
 
     const first = firstName(chat.contact.name);
     if (t.captured.name && first && !text.includes(first) && !t.safety) text = `Nice to meet you, ${first}! ${text}`;

@@ -132,7 +132,7 @@ export function stem(word: string): string {
     const s = m[1];
     if (mgr1.test(s) || (meq1.test(s) && !cvc.test(s))) w = s;
   }
-  if (/ll$/.test(w) && mgr1.test(w)) w = w.slice(0, -1);
+  if (w.endsWith('ll') && mgr1.test(w)) w = w.slice(0, -1);
 
   if (firstY) w = 'y' + w.slice(1);
   if (stemCache.size > 50_000) stemCache.clear();

@@ -176,7 +176,7 @@ export class SearchIndex<T = unknown> {
   }
 
   clear(): void {
-    for (const id of [...this.docs.keys()]) this.remove(id);
+    for (const id of this.docs.keys()) this.remove(id);
   }
 
   /** Inverse document frequency (BM25 variant, always positive). */

@@ -422,7 +422,7 @@ export class EntityDictionary {
   find(text: string): DictionaryMatch[] {
     const tokens = tokenize(text).filter((t) => !DICT_SKIP.has(t));
     const stems = tokens.map((t) => stem(this.vocab.correct(t)));
-    const used = new Array(stems.length).fill(false);
+    const used = stems.map(() => false);
     const out: DictionaryMatch[] = [];
     for (const p of this.phrases) {
       for (let i = 0; i + p.stems.length <= stems.length; i++) {
