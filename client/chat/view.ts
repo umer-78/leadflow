@@ -211,7 +211,7 @@ export function mountChat(root: HTMLElement, transport: ChatTransport, options: 
     restart,
     close
   );
-  const log = h('main', { class: 'lf-log', role: 'log', 'aria-live': 'polite', 'aria-relevant': 'additions' });
+  const log = h('div', { class: 'lf-log', role: 'log', 'aria-live': 'polite', 'aria-relevant': 'additions' });
   const chips = h('div', { class: 'lf-chips', role: 'group', 'aria-label': 'Suggested replies' });
   const input = h('textarea', { rows: '1', maxlength: '1000', placeholder: 'Type your message…', autocomplete: 'off', 'aria-label': 'Your message', disabled: true }) as HTMLTextAreaElement;
   const sendBtn = h('button', { type: 'submit', class: 'lf-send', 'aria-label': 'Send message', disabled: true }, icon('send'));

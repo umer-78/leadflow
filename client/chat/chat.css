@@ -145,7 +145,13 @@ body:has(> .lf-root) { background: #f4f6f8; }
 .lf-composer textarea:focus { outline: 2px solid var(--lf-brand-text); outline-offset: 0; border-color: transparent; }
 .lf-send { flex: none; width: 42px; height: 42px; border: 0; border-radius: 14px; background: var(--lf-brand); color: var(--lf-brand-ink); display: grid; place-items: center; cursor: pointer; }
 .lf-send:disabled { opacity: 0.45; cursor: default; }
-.lf-footer { padding: 0 16px 10px; font-size: 11px; color: var(--lf-text-2); text-align: center; }
+.lf-footer { padding: 0 16px 10px; font-size: 12px; color: var(--lf-text-2); text-align: center; }
+
+/* On touch screens every button is at least 44px tall. */
+@media (pointer: coarse), (max-width: 640px) {
+  .lf-chat button, .lf-chat .lf-btn, .lf-form input { min-height: 44px; }
+  .lf-icon-btn { width: 44px; height: 44px; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .lf-row { animation: none; }
